@@ -58,6 +58,12 @@ import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
+import android.text.InputFilter;
+import android.widget.EditText;
+import com.archos.mediacenter.video.utils.CategoryAutoTagger;
+import com.archos.mediacenter.video.utils.VideoTagsDb;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.Toolbar;
 import androidx.cardview.widget.CardView;
@@ -312,6 +318,12 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
     private Button mPlayButton;
     private Button mNextEpisodeButton;
     private Button mListEpisodesButton;
+    private Button mLikeButton;
+    private Button mEditCategoriesButton;
+    private CardView mCategoriesContainer;
+    private ChipGroup mCategoryChips;
+    private TextView mCategoriesHint;
+    private AlertDialog mCategoriesDialog;
     private ImageView mPosterImageView;
 
     /** The next episode, if there is one. */
@@ -484,6 +496,13 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         mPlayButton.setOnClickListener(this);
         mNextEpisodeButton.setOnClickListener(this);
         mListEpisodesButton.setOnClickListener(this);
+        mLikeButton = (Button) mRoot.findViewById(R.id.like);
+        mEditCategoriesButton = (Button) mRoot.findViewById(R.id.edit_categories);
+        mLikeButton.setOnClickListener(this);
+        mEditCategoriesButton.setOnClickListener(this);
+        mCategoriesContainer = (CardView) mRoot.findViewById(R.id.categories_container);
+        mCategoryChips = (ChipGroup) mRoot.findViewById(R.id.category_chips);
+        mCategoriesHint = (TextView) mRoot.findViewById(R.id.categories_hint);
         mRemoteResumeButton = (Button) mRoot.findViewById(R.id.remote_resume);
         mRemoteResumeButton.setOnClickListener(this);
         mSourceLayout = (LinearLayout)mRoot.findViewById(R.id.source_layout);
@@ -808,6 +827,8 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         ((CardView)mPosterImageView.getParent().getParent()).setCardBackgroundColor(mColor);
         mScraperPlotContainer.setCardBackgroundColor(mColor);
         mActionButtonsContainer.setCardBackgroundColor(mColor);
+        mCategoriesContainer.setCardBackgroundColor(mColor);
+        tintCategoryChips();
         if(mNavActionButtonsContainer!=null)
             mNavActionButtonsContainer.setCardBackgroundColor(mColor);
         if(mSecondaryTitleBar!=null)
@@ -943,6 +964,131 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         } else {
             if (log.isDebugEnabled()) log.debug("setCurrentVideo: should not change video");
         }
+        updateTagViews();
+    }
+
+    // Likes and categories are only offered for videos in the library, see VideoTagsDb
+    private void updateTagViews() {
+        if (mCurrentVideo == null || !isAdded()) return;
+        boolean inLibrary = mCurrentVideo.isIndexed();
+        mLikeButton.setVisibility(inLibrary ? View.VISIBLE : View.GONE);
+        mEditCategoriesButton.setVisibility(inLibrary ? View.VISIBLE : View.GONE);
+        mCategoryChips.removeAllViews();
+        if (!inLibrary) {
+            mCategoriesHint.setVisibility(View.VISIBLE);
+            mCategoriesContainer.setVisibility(View.VISIBLE);
+            return;
+        }
+        mCategoriesHint.setVisibility(View.GONE);
+        String path = mCurrentVideo.getFilePath();
+        // a category whose name is in the file name comes with it (unless the user took it off)
+        CategoryAutoTagger.syncVideo(requireContext(), path);
+        boolean liked = VideoTagsDb.INSTANCE.isLiked(requireContext(), path);
+        mLikeButton.setText(liked ? R.string.video_tags_liked : R.string.video_tags_like);
+        mLikeButton.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                liked ? R.drawable.button_icon_liked : R.drawable.button_icon_like, 0, 0, 0);
+        List<VideoTagsDb.Category> categories = VideoTagsDb.INSTANCE.getCategories(requireContext(), path);
+        for (VideoTagsDb.Category category : categories) {
+            Chip chip = new Chip(mCategoryChips.getContext());
+            chip.setText(category.name);
+            if (!mIsLaunchFromPlayer)
+                chip.setOnClickListener(v -> showCategoryPage(category.id));
+            mCategoryChips.addView(chip);
+        }
+        tintCategoryChips();
+        mCategoriesContainer.setVisibility(categories.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void tintCategoryChips() {
+        ColorStateList background = ColorStateList.valueOf(VideoInfoCommonClass.getClearerColor(mColor));
+        for (int i = 0; i < mCategoryChips.getChildCount(); i++) {
+            Chip chip = (Chip) mCategoryChips.getChildAt(i);
+            chip.setChipBackgroundColor(background);
+            chip.setTextColor(Color.WHITE);
+        }
+    }
+
+    private void toggleLike() {
+        String path = mCurrentVideo.getFilePath();
+        VideoTagsDb.INSTANCE.setLiked(requireContext(), path, !VideoTagsDb.INSTANCE.isLiked(requireContext(), path));
+        updateTagViews();
+    }
+
+    /** Ticking or unticking a category applies at once; a category left without videos disappears. */
+    private void showEditCategories() {
+        final String path = mCurrentVideo.getFilePath();
+        final List<VideoTagsDb.Category> all = VideoTagsDb.INSTANCE.getAllCategories(requireContext());
+        if (all.isEmpty()) {
+            showNewCategory(path);
+            return;
+        }
+        List<Long> mine = new ArrayList<>();
+        for (VideoTagsDb.Category category : VideoTagsDb.INSTANCE.getCategories(requireContext(), path)) mine.add(category.id);
+        CharSequence[] names = new CharSequence[all.size()];
+        boolean[] checked = new boolean[all.size()];
+        // unticking the last video of a category removes it, ticking it again creates a new one
+        final long[] ids = new long[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            names[i] = all.get(i).name;
+            ids[i] = all.get(i).id;
+            checked[i] = mine.contains(ids[i]);
+        }
+        mCategoriesDialog = new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.video_tags_categories)
+                .setMultiChoiceItems(names, checked, (dialog, which, isChecked) -> {
+                    if (isChecked) {
+                        VideoTagsDb.Category category = VideoTagsDb.INSTANCE.addToCategory(requireContext(), path, names[which].toString());
+                        if (category != null) ids[which] = category.id;
+                    } else {
+                        VideoTagsDb.INSTANCE.removeFromCategory(requireContext(), path, ids[which]);
+                    }
+                    updateTagViews();
+                })
+                .setNeutralButton(R.string.video_tags_new_category, (dialog, which) -> showNewCategory(path))
+                .setPositiveButton(android.R.string.ok, null)
+                .setOnDismissListener(this::forgetCategoriesDialog)
+                .show();
+    }
+
+    private void showNewCategory(final String path) {
+        final EditText name = new EditText(requireContext());
+        name.setSingleLine(true);
+        name.setHint(R.string.video_tags_category_name);
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
+        int margin = getResources().getDimensionPixelSize(R.dimen.video_info_margin_half);
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(requireContext());
+        frame.setPadding(margin * 2, margin, margin * 2, 0);
+        frame.addView(name);
+        mCategoriesDialog = new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.video_tags_new_category)
+                .setMessage(R.string.video_tags_new_category_hint)
+                .setView(frame)
+                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                    if (VideoTagsDb.INSTANCE.addToCategory(requireContext(), path, name.getText().toString()) != null) {
+                        // the other videos having the name in their file name get it too
+                        final Context appContext = requireContext().getApplicationContext();
+                        new Thread(() -> CategoryAutoTagger.syncLibrary(appContext)).start();
+                        updateTagViews();
+                        showEditCategories();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .setOnDismissListener(this::forgetCategoriesDialog)
+                .show();
+        name.requestFocus();
+    }
+
+    // a dialog opened from another one's button is shown before that one is dismissed
+    private void forgetCategoriesDialog(DialogInterface dialog) {
+        if (mCategoriesDialog == dialog) mCategoriesDialog = null;
+    }
+
+    private void showCategoryPage(long categoryId) {
+        // MainActivity is singleTask: this brings it back and finishes this activity
+        Intent intent = new Intent(requireActivity(), MainActivity.class);
+        intent.setAction(MainActivity.ACTION_SHOW_VIDEO_CATEGORY);
+        intent.putExtra(MainActivity.EXTRA_VIDEO_CATEGORY_ID, categoryId);
+        startActivity(intent);
     }
 
     private void addMenu(int i, int i2, int i3, int i4) {
@@ -1187,6 +1333,14 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
     @Override
     public void onClick(View view) {
         if (log.isDebugEnabled()) log.debug("onClick");
+        if (view == mLikeButton) {
+            toggleLike();
+            return;
+        }
+        if (view == mEditCategoriesButton) {
+            showEditCategories();
+            return;
+        }
         if(view == mPlayButton || view == mResumeLocalButton || view == mRemoteResumeButton) {
             int resume = 0;
             int resumePos = -1;
@@ -2271,6 +2425,15 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         if (log.isDebugEnabled()) log.debug("onPause");
         removeNetworkListener();
         super.onPause();
+    }
+
+    @Override
+    public void onStop() {
+        if (mCategoriesDialog != null) {
+            mCategoriesDialog.dismiss();
+            mCategoriesDialog = null;
+        }
+        super.onStop();
     }
 
     @Override

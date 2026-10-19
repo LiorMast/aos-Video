@@ -1098,6 +1098,11 @@
             android:launchMode="singleTask"
             android:theme="@style/ArchosThemeBlue" />
         <activity
+            android:name=".utils.VideoCategoriesActivity"
+            android:excludeFromRecents="true"
+            android:label="@string/video_tags_settings"
+            android:theme="@style/ArchosThemeBlue" />
+        <activity
             android:name=".utils.VideoPreferencesActivity"
             android:configChanges="orientation|screenLayout"
             android:excludeFromRecents="true"

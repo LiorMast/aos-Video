@@ -67,6 +67,7 @@ public class MediaLibraryBackupService extends Service {
     private static final String CREDENTIALS_DB_NAME = "credentials_db";
     private static final String SHORTCUTS_DB_NAME = "shortcuts_db";
     private static final String SHORTCUTS2_DB_NAME = "shortcuts2_db";
+    private static final String VIDEO_TAGS_DB_NAME = VideoTagsDb.DATABASE_NAME;
     private static final String VERSION_FILE = "db_version.txt";
     private static final String BACKUP_FILENAME = "backup.zip";
     private static final int BUFFER_SIZE = 8192;
@@ -248,6 +249,15 @@ public class MediaLibraryBackupService extends Service {
                 if (log.isDebugEnabled()) log.debug("exportMediaLibrary: shortcuts2 database not found (no saved shortcuts)");
             }
 
+            // Export likes and categories database
+            File videoTagsDbFile = getDatabasePath(VIDEO_TAGS_DB_NAME);
+            if (videoTagsDbFile.exists()) {
+                if (log.isDebugEnabled()) log.debug("exportMediaLibrary: exporting likes and categories database");
+                addFileToZip(zos, videoTagsDbFile, VIDEO_TAGS_DB_NAME);
+            } else {
+                if (log.isDebugEnabled()) log.debug("exportMediaLibrary: likes and categories database not found (nothing liked or categorized)");
+            }
+
             // Export poster directory
             File posterDir = MediaScraper.getPosterDirectory(this);
             if (posterDir.exists()) {
@@ -352,6 +362,8 @@ public class MediaLibraryBackupService extends Service {
                         outputFile = getDatabasePath(SHORTCUTS_DB_NAME);
                     } else if (fileName.equals(SHORTCUTS2_DB_NAME)) {
                         outputFile = getDatabasePath(SHORTCUTS2_DB_NAME);
+                    } else if (fileName.equals(VIDEO_TAGS_DB_NAME)) {
+                        outputFile = getDatabasePath(VIDEO_TAGS_DB_NAME);
                     } else if (fileName.startsWith("scraper_posters/")) {
                         String relativePath = fileName.substring("scraper_posters/".length());
                         outputFile = new File(MediaScraper.getPosterDirectory(this), relativePath);
@@ -428,6 +440,7 @@ public class MediaLibraryBackupService extends Service {
         if (log.isDebugEnabled()) log.debug("cleanupExistingData: closing database connections");
         VideoDb.getHolder(this).close();
         ShortcutDbAdapter.VIDEO.close();
+        VideoTagsDb.INSTANCE.close();
 
         // Delete media database files
         File dbFile = getDatabasePath(DATABASE_NAME);
@@ -499,6 +512,16 @@ public class MediaLibraryBackupService extends Service {
         if (shortcuts2DbShmFile.exists()) {
             if (log.isDebugEnabled()) log.debug("cleanupExistingData: deleting {}", shortcuts2DbShmFile.getAbsolutePath());
             shortcuts2DbShmFile.delete();
+        }
+
+        // Delete likes and categories database files (the import may bring an older export without them)
+        File videoTagsDbFile = getDatabasePath(VIDEO_TAGS_DB_NAME);
+        for (String suffix : new String[]{"", "-wal", "-shm", "-journal"}) {
+            File file = new File(videoTagsDbFile.getAbsolutePath() + suffix);
+            if (file.exists()) {
+                if (log.isDebugEnabled()) log.debug("cleanupExistingData: deleting {}", file.getAbsolutePath());
+                file.delete();
+            }
         }
 
         // Delete all poster files

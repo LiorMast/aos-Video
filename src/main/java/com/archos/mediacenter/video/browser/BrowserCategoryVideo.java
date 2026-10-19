@@ -39,6 +39,7 @@ import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.BrowserLastPl
 import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.BrowserMoviesByGenre2;
 import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.BrowserMoviesByYear;
 import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.BrowserNeverPlayed;
+import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.BrowserByVideoTags;
 import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.BrowserPlaylists;
 import com.archos.mediacenter.video.browser.filebrowsing.BrowserByExtStorage;
 import com.archos.mediacenter.video.browser.filebrowsing.BrowserByVideoFolder;
@@ -84,6 +85,7 @@ public class BrowserCategoryVideo extends BrowserCategory implements androidx.ap
     private static final int ITEM_ID_NON_SCRAPED= ITEM_ID_OFFSET +6;
     private static final int ITEM_ID_LISTS = ITEM_ID_OFFSET +7;
     private static final int ITEM_ID_NON_PLAYED_YET = ITEM_ID_OFFSET +8;
+    private static final int ITEM_ID_VIDEO_TAGS = ITEM_ID_OFFSET +9;
 
     public void setNavigationMode(int navigationMode){
         ((MainActivity)getActivity()).setNavigationMode(navigationMode);
@@ -211,6 +213,12 @@ public class BrowserCategoryVideo extends BrowserCategory implements androidx.ap
         categoryList.add(itemData);
 
         itemData = new ItemData();
+        itemData.icon = R.drawable.category_video_tags;
+        itemData.text = R.string.video_tags_page_title;
+        itemData.id = ITEM_ID_VIDEO_TAGS;
+        categoryList.add(itemData);
+
+        itemData = new ItemData();
         itemData.icon = R.drawable.category_non_scraped_videos;
         itemData.text = R.string.non_scraped_videos;
         itemData.id = ITEM_ID_NON_SCRAPED;
@@ -334,6 +342,10 @@ public class BrowserCategoryVideo extends BrowserCategory implements androidx.ap
             case ITEM_ID_LISTS:
                 fragmentClass = BrowserPlaylists.class;
                 struc.title = R.string.video_lists;
+                break;
+            case ITEM_ID_VIDEO_TAGS:
+                fragmentClass = BrowserByVideoTags.class;
+                struc.title = R.string.video_tags_page_title;
                 break;
             case ITEM_ID_NON_PLAYED_YET:
                 fragmentClass = BrowserNeverPlayed.class;

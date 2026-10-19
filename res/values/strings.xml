@@ -727,6 +727,71 @@
     <string name="sort_by_size_asc">Sort by size (smallest first)</string>
     <string name="sort_by_size_desc">Sort by size (largest first)</string>
 
+    <!-- Folder browser button: shows the videos of the folder in a new random order -->
+    <string name="shuffle_videos">Shuffle</string>
+    <!-- Folder browser menu item and dialog title: go back to an earlier random order of the folder, or to its sort order -->
+    <string name="shuffle_history">Shuffle history</string>
+    <!-- Shuffle history choice: the random order shown now. %1$s is the time it was made -->
+    <string name="shuffle_history_current">Current shuffle (%1$s)</string>
+    <!-- Shuffle history choice: the random order shown before the current one. %1$s is the time it was made -->
+    <string name="shuffle_history_previous">Previous shuffle (%1$s)</string>
+    <!-- Shuffle history choice: an older random order. %1$d is how many shuffles ago (2 or 3), %2$s the time it was made -->
+    <plurals name="shuffle_history_ago">
+        <item quantity="one">%1$d shuffle ago (%2$s)</item>
+        <item quantity="other">%1$d shuffles ago (%2$s)</item>
+    </plurals>
+    <!-- Shuffle history choice: back to the sort order of the folder -->
+    <string name="shuffle_history_sorted">Sorted order</string>
+
+    <!-- Video details: button to like the video -->
+    <string name="video_tags_like">Like</string>
+    <!-- Video details: the like button once the video is liked (tap again to unlike) -->
+    <string name="video_tags_liked">Liked</string>
+    <!-- Video details: button opening the categories of the video -->
+    <string name="video_tags_edit_categories">Edit categories</string>
+    <!-- Video details: title of the card showing the categories of the video, and of the dialog editing them -->
+    <string name="video_tags_categories">Categories</string>
+    <!-- Edit categories dialog: button to create a category -->
+    <string name="video_tags_new_category">New category…</string>
+    <!-- Hint in the field where the name of a new category is typed -->
+    <string name="video_tags_category_name">Category name</string>
+    <!-- New category dialog: explains that library videos whose file name contains the category name (as whole words) are put in it automatically -->
+    <string name="video_tags_new_category_hint">Videos whose file name contains this name get it too.</string>
+    <!-- Drawer entry and page title: the videos that are liked or in a category -->
+    <string name="video_tags_page_title">Liked &amp; categories</string>
+    <!-- Liked & categories page title when it shows only liked videos -->
+    <string name="video_tags_liked_title">Liked videos</string>
+    <!-- Liked & categories page: toolbar toggle to show only the liked videos -->
+    <string name="video_tags_liked_only">Liked only</string>
+    <!-- Liked & categories page: toolbar button and dialog title to pick the categories to show -->
+    <string name="video_tags_filter">Filter by category</string>
+    <!-- Filter by category dialog: show all categories again -->
+    <string name="video_tags_clear">Clear</string>
+    <!-- Liked & categories page: shown when no video matches -->
+    <string name="video_tags_empty">No video here yet. Like videos or give them categories from their details page.</string>
+    <!-- Video details: shown instead of Like and categories for a video that is not in the library -->
+    <string name="video_tags_not_in_library">Add this video to the library to like it and give it categories.</string>
+    <!-- Liked & categories page menu item, and title of the screen listing the categories to delete them -->
+    <string name="video_tags_settings">Category settings</string>
+    <!-- Category settings screen: explanation above the list of categories -->
+    <string name="video_tags_settings_hint">Tap a category to delete it.</string>
+    <!-- Category settings screen: shown when there is no category -->
+    <string name="video_tags_no_categories">No categories yet. Add them from the details page of a video.</string>
+    <!-- Category settings screen: number of videos in a category -->
+    <plurals name="video_tags_video_count">
+        <item quantity="one">%d video</item>
+        <item quantity="other">%d videos</item>
+    </plurals>
+    <!-- Category settings screen: title of the dialog confirming the deletion of a category. %1$s is its name -->
+    <string name="video_tags_delete_title">Delete “%1$s”?</string>
+    <!-- Category settings screen: what deleting a category does. %d is its number of videos -->
+    <plurals name="video_tags_delete_message">
+        <item quantity="one">It is removed from %d video, and videos named after it no longer get it.</item>
+        <item quantity="other">It is removed from %d videos, and videos named after it no longer get it.</item>
+    </plurals>
+    <!-- Category settings screen: button deleting a category -->
+    <string name="video_tags_delete">Delete</string>
+
     <string name="dec_choice_title">Choose decoder</string>
     <string name="dec_choice_summary">Advanced preference, may break video decoding.</string>
     <string name="dec_hw_omx">Hardware decoding (IOMX w/ swbuf)</string>

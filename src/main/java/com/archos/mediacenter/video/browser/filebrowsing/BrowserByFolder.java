@@ -29,6 +29,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
+import android.text.format.DateFormat;
 import android.view.ContextMenu;
 import android.view.Menu;
 import android.view.MenuInflater;
@@ -42,6 +43,7 @@ import android.widget.Toast;
 
 import com.archos.mediacenter.video.utils.ThemeManager;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.os.BundleCompat;
 import androidx.core.view.MenuProvider;
@@ -85,8 +87,10 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 
 abstract public class BrowserByFolder extends BrowserByVideoObjects implements
         LoaderManager.LoaderCallbacks<Cursor>, ListingEngine.Listener, VideoPresenter.ExtendedClickListener {
@@ -123,6 +127,10 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
     static final public String DEFAULT_SORT = SORT_BY_NAME_ASC;
     static final String SORT_PARAM_KEY = BrowserByFolder.class.getSimpleName() + "_SORT";
     private String mSortOrder = DEFAULT_SORT;
+
+    private static final String SHUFFLE_STATE = "shuffleState";
+    private FolderShuffle mShuffle = new FolderShuffle();
+    private AlertDialog mShuffleHistoryDialog;
 
     /**
      * Synchronization between the CursorLoader (thread) and the FileManagerCore
@@ -171,6 +179,8 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
             mShortcutSelected = b.getBoolean(SHORTCUT_SELECTED);
         }
         mSortOrder = mPreferences.getString(SORT_PARAM_KEY, DEFAULT_SORT);
+        if (bundle != null)
+            mShuffle = FolderShuffle.fromLongArray(bundle.getLongArray(SHUFFLE_STATE));
         if (mCurrentDirectory == null)
             mCurrentDirectory = getDefaultDirectory();
         mFileList = new ArrayList<>();
@@ -197,8 +207,10 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
             listFiles(false);
         } else {
             bindAdapter();
-            if (mMenu != null) // mMenu does not need to be populated here.
+            if (mMenu != null) { // mMenu does not need to be populated here.
                 hideSubMenu(mMenu);
+                updateShuffleMenu(mMenu);
+            }
             listFiles(true);
         }
     }
@@ -236,9 +248,9 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
         requireActivity().addMenuProvider(new MenuProvider() {
             @Override
             public void onCreateMenu(Menu menu, MenuInflater menuInflater) {
-                menu.removeItem(Browser.MENU_VIEW_MODE);
+                // the view mode item (list/grid/details) is added by Browser
                 if (mBrowserAdapter != null && !mBrowserAdapter.isEmpty() && mSortModeSubmenu != null) {
-                    MenuItem sortMenuItem = menu.add(Browser.MENU_VIEW_MODE_GROUP, Browser.MENU_VIEW_MODE, Menu.NONE, R.string.sort_mode);
+                    MenuItem sortMenuItem = menu.add(Browser.MENU_VIEW_MODE_GROUP, R.string.sort_mode, Menu.NONE, R.string.sort_mode);
                     sortMenuItem.setIcon(R.drawable.ic_menu_sort);
                     sortMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
                     mSortModeSubmenu.attachMenuItem(sortMenuItem);
@@ -257,16 +269,29 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
                         mSortModeSubmenu.selectSubmenuItem(position < 0 ? 0 : position);
                     }
                 }
+                menu.add(Menu.NONE, R.string.shuffle_videos, Menu.NONE, R.string.shuffle_videos)
+                        .setIcon(R.drawable.ic_menu_shuffle)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+                menu.add(Menu.NONE, R.string.shuffle_history, Menu.NONE, R.string.shuffle_history);
             }
             @Override
             public void onPrepareMenu(Menu menu) {
                 mMenu = menu;
                 hideSubMenu(menu);
-                MenuItem item = menu.findItem(Browser.MENU_VIEW_MODE);
+                updateShuffleMenu(menu);
+                MenuItem item = menu.findItem(R.string.sort_mode);
                 if (item != null) item.setIcon(R.drawable.ic_menu_sort);
             }
             @Override
             public boolean onMenuItemSelected(MenuItem item) {
+                if (item.getItemId() == R.string.shuffle_videos) {
+                    mShuffle.shuffle(ThreadLocalRandom.current(), System.currentTimeMillis());
+                    applyShuffleOrder();
+                    return true;
+                } else if (item.getItemId() == R.string.shuffle_history) {
+                    showShuffleHistory();
+                    return true;
+                }
                 return false;
             }
         }, getViewLifecycleOwner());
@@ -294,6 +319,10 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
         if (mDialogListing != null) {
             mDialogListing.dismissAllowingStateLoss();
         }
+        if (mShuffleHistoryDialog != null) {
+            mShuffleHistoryDialog.dismiss();
+            mShuffleHistoryDialog = null;
+        }
         super.onStop();
     }
 
@@ -320,6 +349,7 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
         state.putString(TITLE, mTitle);
         state.putBoolean(SHORTCUT_SELECTED, mShortcutSelected);
         state.putString(SORT_PARAM_KEY, mSortOrder);
+        state.putLongArray(SHUFFLE_STATE, mShuffle.toLongArray());
     }
 
     public Loader<Cursor> onCreateLoader(int id, Bundle args) {
@@ -352,6 +382,15 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
             }
         }
         menu.setGroupVisible(MENU_SUBLOADER_GROUP, video);
+    }
+
+    private void updateShuffleMenu(Menu menu) {
+        // files come after the folders in mItemList
+        boolean canShuffle = mFirstFileIndex >= 0 && mItemList.size() - mFirstFileIndex >= 2;
+        MenuItem shuffle = menu.findItem(R.string.shuffle_videos);
+        if (shuffle != null) shuffle.setVisible(canShuffle);
+        MenuItem history = menu.findItem(R.string.shuffle_history);
+        if (history != null) history.setVisible(canShuffle && mShuffle.hasHistory());
     }
 
     @Override
@@ -680,6 +719,7 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
                 }
             }
 
+            newList = inDisplayOrder(newList);
             for (MetaFile2 file : newList) {
                 Object newObject = null;
                 String key = VideoUtils.getMediaLibCompatibleFilepathFromUri(file.getUri());
@@ -746,6 +786,55 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
                 mBrowserAdapter.notifyDataSetChanged();
 
         }
+    }
+
+    /** @return the files in the sort order, or in the current shuffle */
+    private List<MetaFile2> inDisplayOrder(List<MetaFile2> files) {
+        List<String> keys = new ArrayList<>(files.size());
+        for (MetaFile2 file : files) keys.add(file.getUri().toString());
+        List<MetaFile2> ordered = new ArrayList<>(files.size());
+        for (int i : mShuffle.order(keys)) ordered.add(files.get(i));
+        return ordered;
+    }
+
+    /** Shows the files in the order mShuffle now gives, from the top of the list */
+    private void applyShuffleOrder() {
+        updateAdapterIfReady();
+        mArchosGridView.setSelection(0);
+        // items scrolled into view may never have had their thumbnail requested
+        mArchosGridView.post(() -> {
+            if (isAdded() && mThumbnailRequester != null)
+                mThumbnailRequester.refresh(mArchosGridView);
+        });
+        requireActivity().invalidateOptionsMenu();
+    }
+
+    private void showShuffleHistory() {
+        java.text.DateFormat timeFormat = DateFormat.getTimeFormat(requireContext());
+        List<CharSequence> choices = new ArrayList<>();
+        if (mShuffle.isShuffled())
+            choices.add(getString(R.string.shuffle_history_current, timeFormat.format(new Date(mShuffle.getCurrent().createdAtMs))));
+        List<FolderShuffle.Entry> previous = mShuffle.getPrevious();
+        for (int i = 0; i < previous.size(); i++) {
+            String time = timeFormat.format(new Date(previous.get(i).createdAtMs));
+            choices.add(i == 0 ? getString(R.string.shuffle_history_previous, time)
+                    : getResources().getQuantityString(R.plurals.shuffle_history_ago, i + 1, i + 1, time));
+        }
+        choices.add(getString(R.string.shuffle_history_sorted));
+        final int firstPrevious = mShuffle.isShuffled() ? 1 : 0;
+        final int sorted = choices.size() - 1;
+        final int checked = mShuffle.isShuffled() ? 0 : sorted;
+        mShuffleHistoryDialog = new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.shuffle_history)
+                .setSingleChoiceItems(choices.toArray(new CharSequence[0]), checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    if (which == checked) return;
+                    if (which == sorted) mShuffle.showSorted();
+                    else mShuffle.select(which - firstPrevious);
+                    applyShuffleOrder();
+                })
+                .setOnDismissListener(dialog -> mShuffleHistoryDialog = null)
+                .show();
     }
 
     protected boolean shouldForceVideoSelection() {
@@ -896,6 +985,7 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
         if (submenu==mSortModeSubmenu) {
             if ((itemId & MENU_ITEM_SORT_MASK)==MENU_ITEM_SORT) {
                 mSortOrder = itemid2sortorder((int)itemId);
+                mShuffle.showSorted(); // the shuffle stays in the history
                 if (log.isDebugEnabled()) log.debug("onSubmenuItemSelected: mSortOrder={} setting listingEngine sortOrder", mSortOrder);
                 mListingEngine.setSortOrder(getSortOrder(mSortOrder));
                 mPreferences.edit()

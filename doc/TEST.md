@@ -101,6 +101,35 @@ Verifies dynamic sort clause rewriting across all scopes (`MOVIE`, `SHOW`, `COLL
 - `VIDEO_VIEW`: verifies null-safe `COALESCE(NULLIF(sort_name, ''), name)` expression for unscraped/mixed media queries when enabled, and raw `name` when disabled.
 - Compound search and alpha clauses (e.g. season/episode order preservations).
 
+### 8. Folder Shuffle Order (`FolderShuffleTest`)
+
+**Class**: `com.archos.mediacenter.video.browser.filebrowsing.FolderShuffleTest`
+
+Verifies the display order behind the folder browser's Shuffle button and Shuffle history (`FolderShuffle`):
+- the sort order is kept until a shuffle, a shuffle shows every file once, and every press changes the shown order (even with 2 or 3 files);
+- a shuffle gives the same order on every rebuild and whatever the sort order of the input, and removing a file keeps the others in order;
+- the history keeps the last 3 shuffles newest first; bringing one back swaps it with the current shuffle, and going back to the sort order keeps the shuffle in the history;
+- the state saved for configuration changes restores the order and the history, and malformed state falls back to the sort order.
+
+### 9. Likes and Categories Store (`VideoTagsDbTest`)
+
+**Class**: `com.archos.mediacenter.video.utils.VideoTagsDbTest` (Robolectric, `@Config(sdk = 33)`)
+
+Verifies `VideoTagsDb`, the `video_tags_db` behind the details page's Like / Edit categories buttons and the "Liked & categories" page:
+- liking and unliking a video, category names trimmed and matched without case, categories sorted by name;
+- a category is removed with its last video;
+- `findPaths`: no filter returns every liked or categorized video, several categories match any of them, "Liked only" narrows, unknown categories match nothing;
+- tags survive closing and reopening the database (as done before a library import);
+- `CategoryAutoTagger.syncPaths` puts the videos whose file name contains a category name in that category; a category the user took off a video is not given back (ticking it again undoes that); a removed category forgets those exclusions; matches for deleted categories are dropped;
+- a version 1 database is upgraded (exclusions table added, existing likes and categories kept);
+- the Category settings screen's data: video counts per category, and deleting a category removes it from every video, drops its exclusions and stops the file name rule.
+
+### 10. Category Name Matching (`CategoryNameMatcherTest`)
+
+**Class**: `com.archos.mediacenter.video.utils.CategoryNameMatcherTest`
+
+Verifies `CategoryNameMatcher`, which decides which file names a category takes automatically: whole words only, whatever the separator (`_ - .` or space, so "Claude Code" matches `Claude_Code_Basics`), "Git" not matching "digital", case ignored (also outside ASCII), folder names ignored, blank names never matching.
+
 ---
 
 ## CLI Track Selection Extraction Tool

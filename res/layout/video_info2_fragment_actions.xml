@@ -83,5 +83,31 @@
             android:paddingBottom="15dip"
             android:text="@string/list_episodes"
             android:visibility="gone" />
+        <Button
+            android:id="@+id/like"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/transparent_ripple"
+            android:drawableStart="@drawable/button_icon_like"
+            android:gravity="center"
+            android:paddingStart="20dip"
+            android:paddingTop="15dip"
+            android:paddingEnd="15dip"
+            android:paddingBottom="15dip"
+            android:text="@string/video_tags_like"
+            android:visibility="gone" />
+        <Button
+            android:id="@+id/edit_categories"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/transparent_ripple"
+            android:drawableStart="@drawable/button_icon_categories"
+            android:gravity="center"
+            android:paddingStart="20dip"
+            android:paddingTop="15dip"
+            android:paddingEnd="15dip"
+            android:paddingBottom="15dip"
+            android:text="@string/video_tags_edit_categories"
+            android:visibility="gone" />
     </LinearLayout>
 </androidx.cardview.widget.CardView>

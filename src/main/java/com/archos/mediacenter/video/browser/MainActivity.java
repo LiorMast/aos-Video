@@ -89,6 +89,7 @@ import com.archos.mediacenter.video.EntryActivity;
 import com.archos.mediacenter.video.R;
 import com.archos.mediacenter.video.UiChoiceDialog;
 import com.archos.mediacenter.video.autoscraper.AutoScraperActivity;
+import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.BrowserByVideoTags;
 import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.BrowserListOfSeasons;
 import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.CursorBrowserByVideo;
 import com.archos.mediacenter.video.browser.adapters.mappers.VideoCursorMapper;
@@ -147,6 +148,9 @@ public class MainActivity extends BrowserActivity implements ExternalPlayerWithR
     private static final int PERMISSION_REQUEST = 1;
     private static final int PLAY_ACTIVITY_REQUEST_CODE = 900;
     public static String LAUNCH_DIALOG = "LAUNCH_DIALOG";
+    // opens the Liked & categories page filtered on one category (from a category pill of the video details)
+    public static final String ACTION_SHOW_VIDEO_CATEGORY = "com.archos.mediacenter.video.SHOW_VIDEO_CATEGORY";
+    public static final String EXTRA_VIDEO_CATEGORY_ID = "video_category_id";
     private PermissionChecker mPermissionChecker;
 
     private SearchView mSearchView;
@@ -508,6 +512,13 @@ public class MainActivity extends BrowserActivity implements ExternalPlayerWithR
                     }
                 }
             } catch (NullPointerException npe) {}
+        }
+        else if (ACTION_SHOW_VIDEO_CATEGORY.equals(intent.getAction())) {
+            BrowserCategory category = (BrowserCategory) getSupportFragmentManager().findFragmentById(R.id.category);
+            if (category != null) {
+                category.clearCheckedItem(); // a category may have be selected previously
+                category.startContent(BrowserByVideoTags.forCategory(intent.getLongExtra(EXTRA_VIDEO_CATEGORY_ID, -1)));
+            }
         }
         else if(LAUNCH_DIALOG.equals(intent.getAction())){
             if(FileManagerService.fileManagerService!=null&&FileManagerService.fileManagerService.isPastingInProgress()&&(mPasteDialog==null||!mPasteDialog.isShowing())) {
