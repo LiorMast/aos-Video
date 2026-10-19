@@ -755,6 +755,14 @@
     <string name="video_tags_new_category">New category…</string>
     <!-- Hint in the field where the name of a new category is typed -->
     <string name="video_tags_category_name">Category name</string>
+    <!-- Edit categories dialog: hint of the field filtering the categories by name as you type -->
+    <string name="video_tags_search_hint">Search categories</string>
+    <!-- Edit categories dialog: shown when no category name contains what was typed in the search field -->
+    <string name="video_tags_no_match">No matching category</string>
+    <!-- Edit categories dialog, spoken description of the pill of a category the video is not in (tap to add it). %1$s is the category name -->
+    <string name="video_tags_pill_add">Add %1$s</string>
+    <!-- Edit categories dialog, spoken description of the pill of a category the video is in (tap to remove it). %1$s is the category name -->
+    <string name="video_tags_pill_remove">Remove %1$s</string>
     <!-- New category dialog: explains that library videos whose file name contains the category name (as whole words) are put in it automatically -->
     <string name="video_tags_new_category_hint">Videos whose file name contains this name get it too.</string>
     <!-- Drawer entry and page title: the videos that are liked or in a category -->

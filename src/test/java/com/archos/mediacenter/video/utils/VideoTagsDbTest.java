@@ -109,6 +109,27 @@ public class VideoTagsDbTest {
     }
 
     @Test
+    public void categoriesAreSortedByFrequencyThenName() {
+        String d = "smb://nas/courses/d.mkv";
+        for (String path : Arrays.asList(A, B, C)) mDb.addToCategory(mContext, path, "Git");
+        mDb.addToCategory(mContext, A, "AWS");
+        mDb.addToCategory(mContext, B, "AWS");
+        mDb.addToCategory(mContext, A, "Courses");
+        mDb.addToCategory(mContext, d, "Claude");
+        assertEquals(Arrays.asList("Git", "AWS", "Claude", "Courses"), names(mDb.getAllCategories(mContext)));
+        // a video's own categories keep that order
+        assertEquals(Arrays.asList("Git", "AWS", "Courses"), names(mDb.getCategories(mContext, A)));
+
+        for (String path : Arrays.asList(B, C, d)) mDb.addToCategory(mContext, path, "Courses");
+        assertEquals(Arrays.asList("Courses", "Git", "AWS", "Claude"), names(mDb.getAllCategories(mContext)));
+        assertEquals(Arrays.asList("Courses", "Git", "AWS"), names(mDb.getCategories(mContext, A)));
+
+        mDb.removeFromCategory(mContext, B, id("Courses"));
+        mDb.removeFromCategory(mContext, C, id("Courses"));
+        assertEquals(Arrays.asList("Git", "AWS", "Courses", "Claude"), names(mDb.getAllCategories(mContext)));
+    }
+
+    @Test
     public void aCategoryIsRemovedWithItsLastVideo() {
         mDb.addToCategory(mContext, A, "Claude");
         mDb.addToCategory(mContext, B, "Claude");

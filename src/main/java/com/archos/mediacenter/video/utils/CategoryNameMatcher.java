@@ -48,6 +48,17 @@ public final class CategoryNameMatcher {
         return out.toString().toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * For searching categories by name: the name contains the query, without case, any separators
+     * counting as one space ("claude co" and "claude_code" find "Claude Code"). A blank query
+     * matches every name.
+     */
+    public static boolean nameContains(String categoryName, String query) {
+        if (categoryName == null) return false;
+        String words = query == null ? "" : normalize(query);
+        return words.isEmpty() || normalize(categoryName).contains(words);
+    }
+
     public static boolean matches(String categoryName, String path) {
         if (categoryName == null || path == null) return false;
         String name = normalize(categoryName);

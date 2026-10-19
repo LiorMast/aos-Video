@@ -60,9 +60,13 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
+import android.text.Editable;
 import android.text.InputFilter;
+import android.text.TextWatcher;
+import android.view.WindowManager;
 import android.widget.EditText;
 import com.archos.mediacenter.video.utils.CategoryAutoTagger;
+import com.archos.mediacenter.video.utils.CategoryNameMatcher;
 import com.archos.mediacenter.video.utils.VideoTagsDb;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.Toolbar;
@@ -324,6 +328,8 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
     private ChipGroup mCategoryChips;
     private TextView mCategoriesHint;
     private AlertDialog mCategoriesDialog;
+    // text and icon of the solid white pill of a category the video is in (Edit categories dialog)
+    private static final int PILL_DARK_TEXT = 0xFF222222;
     private ImageView mPosterImageView;
 
     /** The next episode, if there is one. */
@@ -1014,40 +1020,90 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         updateTagViews();
     }
 
-    /** Ticking or unticking a category applies at once; a category left without videos disappears. */
+    /**
+     * One pill per category: tapping a pill puts the video in the category or takes it out at once;
+     * a category left without videos disappears. The search field filters the pills by name.
+     */
     private void showEditCategories() {
         final String path = mCurrentVideo.getFilePath();
-        final List<VideoTagsDb.Category> all = VideoTagsDb.INSTANCE.getAllCategories(requireContext());
-        if (all.isEmpty()) {
+        // most used first, and kept while the dialog is open so that a tapped pill does not move
+        final List<VideoTagsDb.Category> order = VideoTagsDb.INSTANCE.getAllCategories(requireContext());
+        if (order.isEmpty()) {
             showNewCategory(path);
             return;
         }
-        List<Long> mine = new ArrayList<>();
-        for (VideoTagsDb.Category category : VideoTagsDb.INSTANCE.getCategories(requireContext(), path)) mine.add(category.id);
-        CharSequence[] names = new CharSequence[all.size()];
-        boolean[] checked = new boolean[all.size()];
-        // unticking the last video of a category removes it, ticking it again creates a new one
-        final long[] ids = new long[all.size()];
-        for (int i = 0; i < all.size(); i++) {
-            names[i] = all.get(i).name;
-            ids[i] = all.get(i).id;
-            checked[i] = mine.contains(ids[i]);
-        }
-        mCategoriesDialog = new AlertDialog.Builder(requireContext())
+        AlertDialog.Builder builder = new AlertDialog.Builder(requireContext());
+        View content = LayoutInflater.from(builder.getContext()).inflate(R.layout.dialog_video_categories, null);
+        final EditText search = content.findViewById(R.id.dialog_category_search);
+        final ChipGroup pills = content.findViewById(R.id.dialog_category_chips);
+        final TextView noMatch = content.findViewById(R.id.dialog_category_no_match);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                fillCategoryPills(pills, noMatch, search, order, path);
+            }
+        });
+        fillCategoryPills(pills, noMatch, search, order, path);
+        mCategoriesDialog = builder
                 .setTitle(R.string.video_tags_categories)
-                .setMultiChoiceItems(names, checked, (dialog, which, isChecked) -> {
-                    if (isChecked) {
-                        VideoTagsDb.Category category = VideoTagsDb.INSTANCE.addToCategory(requireContext(), path, names[which].toString());
-                        if (category != null) ids[which] = category.id;
-                    } else {
-                        VideoTagsDb.INSTANCE.removeFromCategory(requireContext(), path, ids[which]);
-                    }
-                    updateTagViews();
-                })
+                .setView(content)
                 .setNeutralButton(R.string.video_tags_new_category, (dialog, which) -> showNewCategory(path))
                 .setPositiveButton(android.R.string.ok, null)
                 .setOnDismissListener(this::forgetCategoriesDialog)
-                .show();
+                .create();
+        // the keyboard only comes when the search field is tapped (the pills then scroll to make room)
+        mCategoriesDialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        mCategoriesDialog.show();
+    }
+
+    /**
+     * Pills of the categories in order whose name contains the search text: solid white with a minus
+     * if the video is in the category, white outline with a plus otherwise.
+     */
+    private void fillCategoryPills(ChipGroup pills, TextView noMatch, EditText search,
+                                   List<VideoTagsDb.Category> order, String path) {
+        if (!isAdded()) return;
+        String query = search.getText().toString();
+        List<Long> existing = new ArrayList<>();
+        for (VideoTagsDb.Category category : VideoTagsDb.INSTANCE.getAllCategories(requireContext())) existing.add(category.id);
+        List<Long> mine = new ArrayList<>();
+        for (VideoTagsDb.Category category : VideoTagsDb.INSTANCE.getCategories(requireContext(), path)) mine.add(category.id);
+        float stroke = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1, getResources().getDisplayMetrics());
+        pills.removeAllViews();
+        for (VideoTagsDb.Category category : order) {
+            // a category taken off its last video no longer exists
+            if (!existing.contains(category.id) || !CategoryNameMatcher.nameContains(category.name, query)) continue;
+            final boolean in = mine.contains(category.id);
+            int foreground = in ? PILL_DARK_TEXT : Color.WHITE;
+            Chip pill = new Chip(pills.getContext());
+            pill.setText(category.name);
+            pill.setCheckable(false);
+            pill.setChipIconResource(in ? R.drawable.ic_chip_minus : R.drawable.ic_menu_add);
+            pill.setChipIconVisible(true);
+            pill.setChipIconTint(ColorStateList.valueOf(foreground));
+            pill.setTextColor(foreground);
+            pill.setChipBackgroundColor(ColorStateList.valueOf(in ? Color.WHITE : Color.TRANSPARENT));
+            pill.setChipStrokeColor(ColorStateList.valueOf(Color.WHITE));
+            pill.setChipStrokeWidth(in ? 0 : stroke);
+            pill.setContentDescription(getString(in ? R.string.video_tags_pill_remove : R.string.video_tags_pill_add, category.name));
+            pill.setOnClickListener(v -> {
+                if (in) VideoTagsDb.INSTANCE.removeFromCategory(requireContext(), path, category.id);
+                else VideoTagsDb.INSTANCE.addToCategory(requireContext(), path, category.name);
+                updateTagViews();
+                fillCategoryPills(pills, noMatch, search, order, path);
+            });
+            pills.addView(pill);
+        }
+        boolean searching = !CategoryNameMatcher.normalize(query).isEmpty();
+        noMatch.setVisibility(searching && pills.getChildCount() == 0 ? View.VISIBLE : View.GONE);
     }
 
     private void showNewCategory(final String path) {

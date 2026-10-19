@@ -67,6 +67,27 @@ public class CategoryNameMatcherTest {
     }
 
     @Test
+    public void searchFindsNamesContainingTheQuery() {
+        assertTrue(CategoryNameMatcher.nameContains("Git", "gi"));
+        assertTrue(CategoryNameMatcher.nameContains("Git", "GIT"));
+        assertTrue(CategoryNameMatcher.nameContains("Courses", "urs")); // inside a word, unlike file names
+        assertTrue(CategoryNameMatcher.nameContains("Claude Code", "claude co"));
+        assertTrue(CategoryNameMatcher.nameContains("Claude Code", "claude_code"));
+        assertTrue(CategoryNameMatcher.nameContains("Claude Code", "  Claude   Code "));
+        assertTrue(CategoryNameMatcher.nameContains("Été indien", "ÉTÉ"));
+        assertFalse(CategoryNameMatcher.nameContains("Git", "github"));
+        assertFalse(CategoryNameMatcher.nameContains("AWS", "zzz"));
+        assertFalse(CategoryNameMatcher.nameContains(null, "a"));
+    }
+
+    @Test
+    public void aBlankSearchShowsEveryCategory() {
+        assertTrue(CategoryNameMatcher.nameContains("Git", ""));
+        assertTrue(CategoryNameMatcher.nameContains("Git", " _- "));
+        assertTrue(CategoryNameMatcher.nameContains("Git", null));
+    }
+
+    @Test
     public void fileNameAndNormalize() {
         assertEquals("a b.mkv", CategoryNameMatcher.fileName("smb://nas/x/a b.mkv"));
         assertEquals("plain.mp4", CategoryNameMatcher.fileName("plain.mp4"));

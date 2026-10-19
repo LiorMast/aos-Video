@@ -116,7 +116,7 @@ Verifies the display order behind the folder browser's Shuffle button and Shuffl
 **Class**: `com.archos.mediacenter.video.utils.VideoTagsDbTest` (Robolectric, `@Config(sdk = 33)`)
 
 Verifies `VideoTagsDb`, the `video_tags_db` behind the details page's Like / Edit categories buttons and the "Liked & categories" page:
-- liking and unliking a video, category names trimmed and matched without case, categories sorted by name;
+- liking and unliking a video, category names trimmed and matched without case, categories sorted with the most videos first, then by name (everywhere they are listed);
 - a category is removed with its last video;
 - `findPaths`: no filter returns every liked or categorized video, several categories match any of them, "Liked only" narrows, unknown categories match nothing;
 - tags survive closing and reopening the database (as done before a library import);
@@ -128,7 +128,7 @@ Verifies `VideoTagsDb`, the `video_tags_db` behind the details page's Like / Edi
 
 **Class**: `com.archos.mediacenter.video.utils.CategoryNameMatcherTest`
 
-Verifies `CategoryNameMatcher`, which decides which file names a category takes automatically: whole words only, whatever the separator (`_ - .` or space, so "Claude Code" matches `Claude_Code_Basics`), "Git" not matching "digital", case ignored (also outside ASCII), folder names ignored, blank names never matching.
+Verifies `CategoryNameMatcher`, which decides which file names a category takes automatically: whole words only, whatever the separator (`_ - .` or space, so "Claude Code" matches `Claude_Code_Basics`), "Git" not matching "digital", case ignored (also outside ASCII), folder names ignored, blank names never matching. Also `nameContains`, the Edit categories dialog's live search: case-insensitive substring of the name, separators counting as spaces ("claude co" finds "Claude Code"), a blank query showing every category.
 
 ---
 

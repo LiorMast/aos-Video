@@ -90,10 +90,15 @@ public enum VideoTagsDb {
         }
     }
 
-    /** @return every category, sorted by name */
+    // categories (aliased c) with the most videos first, then by name
+    private static final String VIDEO_COUNTS = " LEFT JOIN (SELECT category_id, COUNT(*) AS n FROM " + VIDEO_CATEGORIES
+            + " GROUP BY category_id) f ON f.category_id = c._id";
+    private static final String MOST_VIDEOS_FIRST = " ORDER BY COALESCE(f.n, 0) DESC, c.name";
+
+    /** @return every category, the ones with the most videos first, then by name */
     public synchronized List<Category> getAllCategories(Context context) {
         return categories(db(context).rawQuery(
-                "SELECT _id, name FROM " + CATEGORIES + " ORDER BY name", null));
+                "SELECT c._id, c.name FROM " + CATEGORIES + " c" + VIDEO_COUNTS + MOST_VIDEOS_FIRST, null));
     }
 
     /** @return how many videos each category has, by category id */
@@ -121,11 +126,11 @@ public enum VideoTagsDb {
         }
     }
 
-    /** @return the categories of the video, sorted by name */
+    /** @return the categories of the video, the ones with the most videos first, then by name */
     public synchronized List<Category> getCategories(Context context, String path) {
         return categories(db(context).rawQuery(
                 "SELECT c._id, c.name FROM " + CATEGORIES + " c JOIN " + VIDEO_CATEGORIES + " vc ON vc.category_id = c._id"
-                        + " WHERE vc.path = ? ORDER BY c.name", new String[]{path}));
+                        + VIDEO_COUNTS + " WHERE vc.path = ?" + MOST_VIDEOS_FIRST, new String[]{path}));
     }
 
     /**
