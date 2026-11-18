@@ -117,6 +117,8 @@ public class BrowserAllVideos extends CursorBrowserByVideo {
 					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_rating_asc,     MENU_ITEM_SORT+MENU_ITEM_RATING  +MENU_ITEM_DESC);
 					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_date_added_desc, MENU_ITEM_SORT+MENU_ITEM_ADDED+MENU_ITEM_DESC);
 					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_date_added_asc,  MENU_ITEM_SORT+MENU_ITEM_ADDED+MENU_ITEM_ASC);
+					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_watch_count_desc, MENU_ITEM_SORT+MENU_ITEM_WATCH_COUNT+MENU_ITEM_DESC);
+					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_watch_count_asc,  MENU_ITEM_SORT+MENU_ITEM_WATCH_COUNT+MENU_ITEM_ASC);
 					int initId = sortorder2itemid(mSortOrder);
 					if (initId == -1) {
 						mSortModeSubmenu.selectSubmenuItem(0);
@@ -198,6 +200,11 @@ public class BrowserAllVideos extends CursorBrowserByVideo {
 		case MENU_ITEM_ADDED:
 			sortOrder = MediaColumns.DATE_ADDED;
 			break;
+		case MENU_ITEM_WATCH_COUNT:
+		    // the videos with the same count by name
+		    sortOrder = SortOrder.WATCH_COUNT.get(isDesc) + ", name COLLATE LOCALIZED";
+		    parseOrderAfterType = false;
+			break;
 		}
 
 		// Order of the sort
@@ -224,7 +231,11 @@ public class BrowserAllVideos extends CursorBrowserByVideo {
 	private static int sortorder2itemid(String sortOrder) {
 		int itemId = MENU_ITEM_SORT;
 
-		if (sortOrder.contains("name")) {
+		// first: the sort by watch count ends with a sort by name
+		if (sortOrder.contains(VideoColumns.ARCHOS_WATCH_COUNT)) {
+			itemId |= MENU_ITEM_WATCH_COUNT;
+		}
+		else if (sortOrder.contains("name")) {
 			itemId |= MENU_ITEM_NAME;
 		}
 		else if (sortOrder.contains(VideoColumns.SCRAPER_E_AIRED) && sortOrder.contains(VideoColumns.SCRAPER_M_YEAR)) {

@@ -26,16 +26,16 @@ import java.util.Random;
  * gives the same order on every rebuild of the list, whatever the sort order of the input, and
  * the other files keep their relative order when one is added or removed.
  */
-final class FolderShuffle {
+public final class FolderShuffle {
 
     static final int MAX_PREVIOUS = 3;
 
     // a few draws are enough: two files have one chance in two to come out in the shown order
     private static final int MAX_DRAWS = 32;
 
-    static final class Entry {
-        final long seed;
-        final long createdAtMs;
+    public static final class Entry {
+        public final long seed;
+        public final long createdAtMs;
 
         Entry(long seed, long createdAtMs) {
             this.seed = seed;
@@ -47,19 +47,19 @@ final class FolderShuffle {
     private final ArrayList<Entry> mPrevious = new ArrayList<>(); // most recent first
     private List<String> mLastKeys = Collections.emptyList();
 
-    boolean isShuffled() {
+    public boolean isShuffled() {
         return mCurrent != null;
     }
 
-    Entry getCurrent() {
+    public Entry getCurrent() {
         return mCurrent;
     }
 
-    List<Entry> getPrevious() {
+    public List<Entry> getPrevious() {
         return Collections.unmodifiableList(mPrevious);
     }
 
-    boolean hasHistory() {
+    public boolean hasHistory() {
         return mCurrent != null || !mPrevious.isEmpty();
     }
 
@@ -67,13 +67,18 @@ final class FolderShuffle {
      * @return the display position of each key: order[i] is the index in keys of the file to show
      * at position i. The keys are remembered for {@link #shuffle}.
      */
-    int[] order(List<String> keys) {
-        mLastKeys = new ArrayList<>(keys);
+    public int[] order(List<String> keys) {
+        setKeys(keys);
         return mCurrent == null ? identity(keys.size()) : order(mCurrent.seed, keys);
     }
 
+    /** Remembers the keys shown, in the sort order, for {@link #shuffle}, when another copy ordered them. */
+    public void setKeys(List<String> keys) {
+        mLastKeys = new ArrayList<>(keys);
+    }
+
     /** Switches to a new shuffle, whose order differs from the shown one when there are 2 files or more. */
-    void shuffle(Random random, long nowMs) {
+    public void shuffle(Random random, long nowMs) {
         int[] shown = mCurrent == null ? identity(mLastKeys.size()) : order(mCurrent.seed, mLastKeys);
         long seed = random.nextLong();
         for (int draw = 1; draw < MAX_DRAWS && mLastKeys.size() > 1
@@ -85,14 +90,14 @@ final class FolderShuffle {
     }
 
     /** Brings back an earlier shuffle; the current one takes its place in the history. */
-    void select(int previousIndex) {
+    public void select(int previousIndex) {
         Entry selected = mPrevious.remove(previousIndex);
         if (mCurrent != null) mPrevious.add(0, mCurrent);
         mCurrent = selected;
     }
 
     /** Back to the sort order; the current shuffle stays in the history. */
-    void showSorted() {
+    public void showSorted() {
         if (mCurrent != null) {
             remember(mCurrent);
             mCurrent = null;
@@ -100,7 +105,7 @@ final class FolderShuffle {
     }
 
     /** [current?1:0, current seed, current time, previous count, (seed, time)...] */
-    long[] toLongArray() {
+    public long[] toLongArray() {
         long[] state = new long[4 + 2 * mPrevious.size()];
         if (mCurrent != null) {
             state[0] = 1;
@@ -116,7 +121,7 @@ final class FolderShuffle {
     }
 
     /** @return the shuffle saved by {@link #toLongArray}, or the sort order if state is not one */
-    static FolderShuffle fromLongArray(long[] state) {
+    public static FolderShuffle fromLongArray(long[] state) {
         FolderShuffle shuffle = new FolderShuffle();
         if (state == null || state.length < 4 || (state[0] != 0 && state[0] != 1)
                 || state[3] < 0 || state[3] > MAX_PREVIOUS || state.length != 4 + 2 * state[3]) {

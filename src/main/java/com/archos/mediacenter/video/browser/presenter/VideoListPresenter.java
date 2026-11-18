@@ -101,6 +101,7 @@ public class VideoListPresenter extends VideoPresenter{
             holder.resume.setVisibility(View.GONE);
         }
 
+        showWatchCount(holder, video);
         return view;
     }
 }

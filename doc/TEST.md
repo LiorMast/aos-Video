@@ -100,6 +100,7 @@ Verifies Picasso image cropping, aspect ratio preservation, and dimension clampi
 Verifies dynamic sort clause rewriting across all scopes (`MOVIE`, `SHOW`, `COLLECTION`, `VIDEO_VIEW`) based on the "Ignore initial articles when sorting" setting (`sort_ignore_articles`):
 - `VIDEO_VIEW`: verifies null-safe `COALESCE(NULLIF(sort_name, ''), name)` expression for unscraped/mixed media queries when enabled, and raw `name` when disabled.
 - Compound search and alpha clauses (e.g. season/episode order preservations).
+- The sort by watch count (`SortOrder.WATCH_COUNT`, built by the sort menus as `IFNULL(Archos_watchCount, 0) DESC|ASC, name COLLATE LOCALIZED`): the count column is never rewritten, and only the `name` tie-break follows the "Ignore initial articles" setting, in the `VIDEO_VIEW` and `MOVIE` scopes. The class has no `sdk` in its `@Config`, so Robolectric picks its default SDK, which needs a matching JDK.
 
 ### 8. Folder Shuffle Order (`FolderShuffleTest`)
 
@@ -107,6 +108,7 @@ Verifies dynamic sort clause rewriting across all scopes (`MOVIE`, `SHOW`, `COLL
 
 Verifies the display order behind the folder browser's Shuffle button and Shuffle history (`FolderShuffle`):
 - the sort order is kept until a shuffle, a shuffle shows every file once, and every press changes the shown order (even with 2 or 3 files);
+- every press also changes the order when the keys come back through `setKeys` and a copy of the shuffle orders them (what the library pages do, see `ShuffledCursorTest`);
 - a shuffle gives the same order on every rebuild and whatever the sort order of the input, and removing a file keeps the others in order;
 - the history keeps the last 3 shuffles newest first; bringing one back swaps it with the current shuffle, and going back to the sort order keeps the shuffle in the history;
 - the state saved for configuration changes restores the order and the history, and malformed state falls back to the sort order.
@@ -115,22 +117,52 @@ Verifies the display order behind the folder browser's Shuffle button and Shuffl
 
 **Class**: `com.archos.mediacenter.video.utils.VideoTagsDbTest` (Robolectric, `@Config(sdk = 33)`)
 
-Verifies `VideoTagsDb`, the `video_tags_db` behind the details page's Like / Edit categories buttons and the "Liked & categories" page:
+Verifies `VideoTagsDb`, the `video_tags_db` behind the details page's Like / Edit categories buttons and the filter drawer of the library and folder pages:
 - liking and unliking a video, category names trimmed and matched without case, categories sorted with the most videos first, then by name (everywhere they are listed);
 - a category is removed with its last video;
-- `findPaths`: no filter returns every liked or categorized video, several categories match any of them, "Liked only" narrows, unknown categories match nothing;
+- `findPaths` (the category filter): no filter returns every liked or categorized video, several categories match only the videos in every one of them (a category chosen twice counts once), "Liked only" narrows, an unknown or deleted category matches nothing; `findCategorizedPaths` (what "Uncategorized videos" leaves out) returns each video in a category once, not the liked-only ones;
 - tags survive closing and reopening the database (as done before a library import);
-- `CategoryAutoTagger.syncPaths` puts the videos whose file name contains a category name in that category; a category the user took off a video is not given back (ticking it again undoes that); a removed category forgets those exclusions; matches for deleted categories are dropped;
-- a version 1 database is upgraded (exclusions table added, existing likes and categories kept);
-- the Category settings screen's data: video counts per category, and deleting a category removes it from every video, drops its exclusions and stops the file name rule.
+- `CategoryAutoTagger.syncPaths` puts the videos whose file name contains a category name (in any form of its words: "Course" takes `Courses_Intro`) in that category; a category the user took off a video is not given back (ticking it again undoes that); a removed category forgets those exclusions; matches for deleted categories are dropped;
+- strings attached to a category (Category settings): they give it to the files containing them anywhere, except where the user took it off; duplicates (once folded), blank strings and unknown categories are refused; removing a string takes the category back only from the videos that string alone gave it to (videos ticked by hand, matched by the name or by another string keep it), without remembering an untick, and a category left without videos is removed with its strings;
+- a version 1 database and a version 2 database are upgraded (exclusions table, strings table and `by_rule` added; existing likes, categories and exclusions kept, and existing tags count as the user's);
+- the Category settings screen's data: video counts per category, and deleting a category removes it from every video, drops its exclusions and strings and stops the file name rule;
+- links between categories (version 6 of the file): a one-way link adds the linked category to the videos already in the first one (`link` returns how many) and to every video added to it later, not the other way round; a two-way link adds both ways, and `setTwoWay` / `unlink` change or remove it; links are followed on (X→Y→Z) and a cycle ends; one category or a missing one can't be linked; a video added to a category by a file name rule gets the linked ones too (the count stays the rule's), and they stay when the string goes; a category the user took off a video is not given back by a link, until the user adds the category linked from; a tag a rule made that a link also gives counts as the user's; links go with a deleted category or one left without videos, and a new category of the same name is not linked;
+- renaming a category: another category's name and blank names are refused, its own name in another case is not; it keeps its id, videos, strings and links; `CategoryAutoTagger.renameCategory` keeps every video (the old name's ones as the user's, so a string going leaves them) and gives the category to the files matching the new name, except the ones with one of its except strings;
+- regular expressions and except strings (Category settings): a regular expression is trimmed, never folded (its `.` is any character, unlike a plain string's), refused when invalid, blank or already attached (without case), and tags the files it matches; an except string keeps the category off the files containing it whatever gives it (name, strings, regular expressions), and a text is attached once, whether it gives or keeps off; attaching an except string takes the category back only from the videos a rule gave it to (ticked ones keep it), detaching one gives it back to the files it was keeping it from; a link still adds a category to a file one of its except strings matches;
+- a version 5 database is upgraded: its likes, tags, player, libraries and strings kept (as plain strings giving the category), links and the new kinds of strings available;
+- libraries (version 4 of the file): sorted by name, names unique without case and trimmed, blank refused; renaming (also to another case of its own name, not to another library's name); locations kept in the order they were added, stored the way the media library writes paths (credentials and trailing slash dropped, a `file://` URI turned into a path), added once whatever the way they are written, shared between libraries, counted per library; deleting a library removes its locations but not the likes and categories, and frees its name; a version 3 database is upgraded with its tags, likes and strings kept; libraries survive closing and reopening the database.
 
 ### 10. Category Name Matching (`CategoryNameMatcherTest`)
 
 **Class**: `com.archos.mediacenter.video.utils.CategoryNameMatcherTest`
 
-Verifies `CategoryNameMatcher`, which decides which file names a category takes automatically: whole words only, whatever the separator (`_ - .` or space, so "Claude Code" matches `Claude_Code_Basics`), "Git" not matching "digital", case ignored (also outside ASCII), folder names ignored, blank names never matching. Also `nameContains`, the Edit categories dialog's live search: case-insensitive substring of the name, separators counting as spaces ("claude co" finds "Claude Code"), a blank query showing every category.
+Verifies `CategoryNameMatcher`, which decides which file names a category takes automatically: whole words only, whatever the separator (`_ - .` or space, so "Claude Code" matches `Claude_Code_Basics`), "Git" not matching "digital", case ignored (also outside ASCII), folder names ignored, blank names never matching. Words match in any of their English forms through `stem` (Porter's steps 1a, 1b, 1c and 5a, never under 3 letters): sit/sits/sitting, code/coding, course/courses, study/studies, movie/movies, tie/ties, play/played, while "sit" still doesn't match "visit", "site" or "situation", and short words ("his", "use"), words with digits and non-ASCII words stay as they are. Also `nameContains`, the live search of the Edit categories dialog and of the Category settings screen: case-insensitive substring of the name, separators counting as spaces ("claude co" finds "Claude Code"), other forms of whole words ("sitting" finds "Sit"), a blank query showing every category. And `containsString` / `fold`, for the strings attached to a category: anywhere in the file name, even inside a word, runs of `_ . -` and spaces folded to one space, other characters kept ("C#" doesn't match "C"), folders ignored, blank strings never matching. And the regular expressions attached to a category: `compileRegex` refuses invalid and blank ones; `regexMatches` finds them anywhere in the file name without case (also outside ASCII), `^` anchoring them to its start, folders ignored; a remote file name is read percent-decoded (`displayFileName`: a `+` stays a plus, a bad escape leaves it as it is, a local path is never decoded); and one that takes longer than `REGEX_TIMEOUT_MS` on a name (catastrophic backtracking) doesn't match it.
+
+### 11. Watch Count Rule (`WatchCountTrackerTest`)
+
+**Class**: `com.archos.mediacenter.video.player.WatchCountTrackerTest` (plain JUnit)
+
+Verifies `WatchCountTracker`, which `PlayerService` asks whether a playback is worth one more watch of the video (`Archos_watchCount`). The rule: a video longer than a minute (or of unknown duration) counts once it was played for **more than** a minute, which is time spent playing, not the position reached: pauses are not counted, several stretches add up, resuming late in the video and stopping at once is no watch, and a seek adds no time. A video of a minute or less (exactly a minute is short) counts at 90% of its duration, or when it completed, and playing it for a minute without getting there does not count. A playback counts once, `reset` starts a new one, a pause without play and a second play change nothing, and a clock going backwards never removes played time. How the count is stored is covered by `IndexHelperWatchCountTest` in MediaLib.
+
+### 12. Library Locations (`LibraryLocationsTest`)
+
+**Class**: `com.archos.mediacenter.video.utils.LibraryLocationsTest` (Robolectric, `@Config(sdk = 33)`, for its in-memory SQLite)
+
+Verifies `LibraryLocations`, how the locations of a library find their videos in the media library. `normalize` writes a location the way the media library writes paths: a device folder as a path without trailing slash (a `file://` URI is decoded, a `+` stays a plus, a bad escape is left alone), a network folder as its URI without `user:password@` and trailing slash (an `@` in the path is not credentials, percent-encoding is kept), blank as "". `selection` builds the where clause, with one `substr(_data, 1, N) = ?` per distinct location (credentials or slashes making two spellings of one location count once), and "0" for none. The clause is run on a real SQLite table: `/Movies` does not take `/MoviesOld` or `/Movies.mkv`, subfolders are included, several locations (even nested) list each video once, `%` and `_` in a path are no wildcards (a network path is percent-encoded), the comparison keeps the case, and a name with a character outside the basic plane is measured in characters like SQLite does. `contains` tells whether a video's path is in a location or one of its subfolders (what a category pill of the details page uses to find the library to open): not a sibling folder with the same start, not the folder itself, with the location compared as `normalize` writes it, never for a blank location or no path.
+
+### 13. Shuffled Video Lists (`ShuffledCursorTest`)
+
+**Class**: `com.archos.mediacenter.video.browser.BrowserByIndexedVideos.ShuffledCursorTest` (Robolectric, `@Config(sdk = 30)`)
+
+Verifies `ShuffledCursor`, which the loader of the library pages returns so the videos show in the order of a shuffle. In the sort order the rows are those of the query, in its order; a shuffle shows every video once, in the same order on every load, and moving through the list (first, last, previous, any position) follows that order. A shuffled list is a copy in memory: moving through it never moves through the database cursor it came from (each random move there runs the query again, which made a shuffled library lag), and the values of every column type (null, integer, float, text, blob) are kept. The keys handed back to the page stay in the sort order, closing the list closes the database cursor, and an observer registered on the list is registered on that cursor, so the page still reloads when the library changes.
 
 ---
+
+### 14. Filter Drawer State (`VideoTagsFilterTest`)
+
+**Class**: `com.archos.mediacenter.video.utils.VideoTagsFilterTest` (Robolectric, `@Config(sdk = 33)`)
+
+Verifies `VideoTagsFilter`, what the filter drawer of the library and folder pages (`VideoTagsFilterDrawer`) keeps. Choosing a category leaves the uncategorized videos and showing the uncategorized ones leaves the categories, Clear turns everything off, and the likes alone need no file name rule (`usesCategories`). The filter goes through a bundle (the page's state, and the arguments of a subfolder's page) with its categories in the order they were chosen, and a copy is a filter of its own. Deleted categories leave it (`retainExisting`). The subtitle (`summary`) names the categories in the order chosen joined by " + ", after "Liked only", or "Uncategorized videos", and is null with no filter. The matcher keeps the videos in every chosen category, the liked ones among them with Liked only, the uncategorized ones (liked too with Liked only), and never a file the media library doesn't have. With no library video at all, the loader selection matches nothing (`_id IN (-1)`).
 
 ## CLI Track Selection Extraction Tool
 

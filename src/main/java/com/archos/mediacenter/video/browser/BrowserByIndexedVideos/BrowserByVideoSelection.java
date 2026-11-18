@@ -22,6 +22,8 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 
+import androidx.appcompat.app.AlertDialog;
+
 import androidx.core.view.MenuItemCompat;
 import androidx.core.view.MenuProvider;
 import androidx.loader.app.LoaderManager;
@@ -30,6 +32,7 @@ import androidx.loader.content.Loader;
 import com.archos.mediacenter.utils.ActionBarSubmenu;
 import com.archos.mediacenter.video.R;
 import com.archos.mediacenter.video.browser.Browser;
+import com.archos.mediacenter.video.browser.filebrowsing.FolderShuffle;
 import com.archos.mediacenter.video.browser.loader.VideosSelectionLoader;
 import com.archos.mediacenter.video.utils.SortOrder;
 import com.archos.mediacenter.video.utils.VideoPreferencesCommon;
@@ -37,6 +40,8 @@ import com.archos.mediacenter.video.utils.VideoUtils;
 import com.archos.mediaprovider.video.VideoStore;
 import com.archos.mediaprovider.video.VideoStore.MediaColumns;
 import com.archos.mediaprovider.video.VideoStore.Video.VideoColumns;
+
+import java.util.concurrent.ThreadLocalRandom;
 
 public class BrowserByVideoSelection extends CursorBrowserByVideo {
 
@@ -52,7 +57,16 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 	// To be put in args to select only a subset of the movies
 	static final public String LIST_OF_IDS = "ListOfMovieIds";
 
+	private static final String SHUFFLE_STATE = "shuffleState";
+
 	protected String mSortOrder = DEFAULT_SORT;
+	private FolderShuffle mShuffle = new FolderShuffle();
+	private AlertDialog mShuffleHistoryDialog;
+
+	/** @return true for the pages offering to show their videos in a random order */
+	protected boolean supportsShuffle() {
+		return false;
+	}
 
 	@Override
 	public void onCreate(Bundle savedInstanceState) {
@@ -60,6 +74,7 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 
 		if (savedInstanceState!=null) {
 			mSortOrder = savedInstanceState.getString(SORT_PARAM_KEY);
+			mShuffle = FolderShuffle.fromLongArray(savedInstanceState.getLongArray(SHUFFLE_STATE));
 		}
         else if (getArguments()!=null && getArguments().getString(SORT_PARAM_KEY, null)!=null){
             mSortOrder = getArguments().getString(SORT_PARAM_KEY, null);
@@ -91,6 +106,45 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 	public void onSaveInstanceState(Bundle state) {
 		super.onSaveInstanceState(state);
 		state.putString(SORT_PARAM_KEY, mSortOrder);
+		state.putLongArray(SHUFFLE_STATE, mShuffle.toLongArray());
+	}
+
+	@Override
+	public void onStop() {
+		if (mShuffleHistoryDialog != null) {
+			mShuffleHistoryDialog.dismiss();
+			mShuffleHistoryDialog = null;
+		}
+		super.onStop();
+	}
+
+	/** @return a copy of the shuffle for the loader, which orders the videos in the background (ShuffledCursor) */
+	protected FolderShuffle shuffleSnapshot() {
+		return FolderShuffle.fromLongArray(mShuffle.toLongArray());
+	}
+
+	@Override
+	public void onLoadFinished(Loader<Cursor> loader, Cursor cursor) {
+		if (loader.getId() == 0 && cursor instanceof ShuffledCursor)
+			mShuffle.setKeys(((ShuffledCursor) cursor).getKeys());
+		super.onLoadFinished(loader, cursor);
+	}
+
+	private void shuffle() {
+		mShuffle.shuffle(ThreadLocalRandom.current(), System.currentTimeMillis());
+		applyShuffleOrder();
+	}
+
+	private void showShuffleHistory() {
+		mShuffleHistoryDialog = ShuffleMenuButton.showHistory(requireContext(), mShuffle,
+				this::applyShuffleOrder, () -> mShuffleHistoryDialog = null);
+	}
+
+	/** Shows the videos in the order mShuffle now gives, from the top of the list */
+	private void applyShuffleOrder() {
+		LoaderManager.getInstance(this).restartLoader(0, null, this);
+		if (mArchosGridView != null) mArchosGridView.setSelection(0);
+		requireActivity().invalidateOptionsMenu();
 	}
 
 	@Override
@@ -139,6 +193,8 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_rating_asc,     MENU_ITEM_SORT+MENU_ITEM_RATING  +MENU_ITEM_DESC);
 					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_date_added_desc, MENU_ITEM_SORT+MENU_ITEM_ADDED+MENU_ITEM_DESC);
 					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_date_added_asc,  MENU_ITEM_SORT+MENU_ITEM_ADDED+MENU_ITEM_ASC);
+					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_watch_count_desc, MENU_ITEM_SORT+MENU_ITEM_WATCH_COUNT+MENU_ITEM_DESC);
+					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_watch_count_asc,  MENU_ITEM_SORT+MENU_ITEM_WATCH_COUNT+MENU_ITEM_ASC);
 					int initId = sortorder2itemid(mSortOrder);
 					if (initId == -1) {
 						mSortModeSubmenu.selectSubmenuItem(0);
@@ -152,9 +208,32 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 			public void onPrepareMenu(Menu menu) {
 				MenuItem item = menu.findItem(Browser.MENU_VIEW_MODE);
 				if (item != null) item.setIcon(R.drawable.ic_menu_sort);
+				if (!supportsShuffle()) return;
+				MenuItem shuffle = menu.findItem(R.string.shuffle_videos);
+				if (shuffle == null) {
+					// always an icon, whatever the other actions of the page; a long press opens the history
+					shuffle = menu.add(Menu.NONE, R.string.shuffle_videos, Menu.NONE, R.string.shuffle_videos)
+							.setIcon(R.drawable.ic_menu_shuffle);
+					shuffle.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+					ShuffleMenuButton.install(requireContext(), shuffle, BrowserByVideoSelection.this::shuffle,
+							BrowserByVideoSelection.this::showShuffleHistory);
+					menu.add(Menu.NONE, R.string.shuffle_history, Menu.NONE, R.string.shuffle_history);
+				}
+				boolean canShuffle = mBrowserAdapter != null && mBrowserAdapter.getCount() >= 2;
+				shuffle.setVisible(canShuffle);
+				MenuItem history = menu.findItem(R.string.shuffle_history);
+				if (history != null) history.setVisible(canShuffle && mShuffle.hasHistory());
 			}
 			@Override
 			public boolean onMenuItemSelected(MenuItem item) {
+				if (!supportsShuffle()) return false;
+				if (item.getItemId() == R.string.shuffle_videos) {
+					shuffle();
+					return true;
+				} else if (item.getItemId() == R.string.shuffle_history) {
+					showShuffleHistory();
+					return true;
+				}
 				return false;
 			}
 		}, getViewLifecycleOwner());
@@ -164,6 +243,7 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 		if (submenu==mSortModeSubmenu) {
 			if ((itemId & MENU_ITEM_SORT_MASK)==MENU_ITEM_SORT) {
 				mSortOrder = itemid2sortorder((int)itemId);
+				mShuffle.showSorted(); // the shuffle stays in the history
 				// It's not enough to call notifyDataSetChanged() here to have the sort mode changed, must reset at Loader level. 
 				LoaderManager.getInstance(this).restartLoader(0, null, this);
 			}
@@ -199,6 +279,11 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 		case MENU_ITEM_ADDED:
 			sortOrder = MediaColumns.DATE_ADDED;
 			break;
+		case MENU_ITEM_WATCH_COUNT:
+		    // the videos with the same count by name
+		    sortOrder = SortOrder.WATCH_COUNT.get(isDesc) + ", name COLLATE LOCALIZED";
+		    parseOrderAfterType = false;
+			break;
 		}
 
 		if (parseOrderAfterType) {
@@ -225,7 +310,11 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 	private static int sortorder2itemid(String sortOrder) {
 		int itemId = MENU_ITEM_SORT;
 
-		if (sortOrder.contains("name")) {
+		// first: the sort by watch count ends with a sort by name
+		if (sortOrder.contains(VideoColumns.ARCHOS_WATCH_COUNT)) {
+			itemId |= MENU_ITEM_WATCH_COUNT;
+		}
+		else if (sortOrder.contains("name")) {
 			itemId |= MENU_ITEM_NAME;
 		}
 		else if (sortOrder.contains(VideoColumns.SCRAPER_M_YEAR)) {

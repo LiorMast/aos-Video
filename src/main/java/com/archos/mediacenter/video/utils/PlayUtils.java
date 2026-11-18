@@ -106,10 +106,25 @@ public class PlayUtils implements IndexHelper.Listener {
                                   final boolean legacyPlayer,
                                   final int resumePosition, //in case we already have resume position. Will only be used by external players
                                   final ExternalPlayerWithResultStarter externalPlayerWithResultStarter, //mxplayer will call onResult after playing video
-                                  final long playlistId)
-                                    {
+                                  final long playlistId) {
+        startVideo(context, video, resume, legacyPlayer, resumePosition, externalPlayerWithResultStarter, playlistId, null);
+    }
+
+    /**
+     * @param player what plays the video instead of the one the 3rd party player setting gives:
+     * {@link CategoryPlayers#NOVA}, or the package name of an app; null for the setting
+     */
+    static public void startVideo(final Context context,
+                                  final Video video,
+                                  final int resume,
+                                  final boolean legacyPlayer,
+                                  final int resumePosition,
+                                  final ExternalPlayerWithResultStarter externalPlayerWithResultStarter,
+                                  final long playlistId,
+                                  final String player) {
 
         final PlayUtils playUtils = new PlayUtils();
+        playUtils.mPlayer = player;
         if (video == null) {
             log.warn("startVideo: video is null!");
             Toast.makeText(context, "Error video is null", Toast.LENGTH_SHORT).show();
@@ -157,6 +172,14 @@ public class PlayUtils implements IndexHelper.Listener {
             playUtils.startPlayer(context, video, finalMimetype, resume, legacyPlayer, resumePosition, externalPlayerWithResultStarter, playlistId);
     }
 
+    // see startVideo; not cleared by reset()
+    private String mPlayer;
+
+    /** @return true if the video goes to a 3rd party player: the chosen player, or else the setting's */
+    private boolean useThirdPartyPlayer(Context context) {
+        return mPlayer == null ? allow3rdPartyPlayer(context) : !CategoryPlayers.NOVA.equals(mPlayer);
+    }
+
     private void startPlayer(Context context,
                              Video video,
                              final String mimeType,
@@ -174,7 +197,7 @@ public class PlayUtils implements IndexHelper.Listener {
         mExternalPlayerWithResultStarter = externalPlayerWithResultStarter;
         mResumePosition = resumePosition;
         mPlaylistId = playlistId;
-        if (allow3rdPartyPlayer(context)) {
+        if (useThirdPartyPlayer(context)) {
             // prepare subs only for external player to provide list to 3rd party player
             // subs are fetched in /storage/emulated/0/Android/data/org.courville.nova/cache/subtitles/ during preFetchHTTPSubtitlesAndPrepareUpnpSubs
             if (log.isDebugEnabled()) log.debug("startPlayer: prepareSubs");
@@ -286,13 +309,14 @@ public class PlayUtils implements IndexHelper.Listener {
         Intent intent = new Intent(Intent.ACTION_VIEW);
         Uri dataUri = video.getUri();
         Uri fileUri = null;
-        if (!allow3rdPartyPlayer(context)) {
+        if (!useThirdPartyPlayer(context)) {
             if (log.isDebugEnabled()) log.debug("onResumeReady: nova player");
             intent.putExtra(PlayerService.VIDEO, video);
             intent.setClass(context, PlayerActivity.class);
             intent.setDataAndType(dataUri, mimeType);
         } else {
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if (mPlayer != null) intent.setPackage(mPlayer);
             // do not check Uri below because it can be a MediaDB Uri starting with content:
             if (!FileUtils.isLocal(video.getFileUri())) {
                 if (!"upnp".equals(video.getFileUri().getScheme())) {
@@ -385,7 +409,7 @@ public class PlayUtils implements IndexHelper.Listener {
 
         ExternalPlayerResultListener.ExternalPositionExtra.setAllPositionExtras(intent,resumePosition );
         try {
-            if(externalPlayerWithResultStarter==null||!allow3rdPartyPlayer(context)) {
+            if(externalPlayerWithResultStarter==null||!useThirdPartyPlayer(context)) {
                 if (!((Activity) context).isFinishing()) {
                     context.startActivity(intent);
                 }

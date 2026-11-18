@@ -172,6 +172,8 @@ public class ExternalPlayerResultListener implements ExternalPlayerWithResultSta
                 }
                 TorrentObserverService.staticExitProcess();
                 TorrentObserverService.killProcess();
+                // an external player does not tell how long the video was played, only whether it finished
+                if (isFinished) mIndexHelper.incrementWatchCount(mVideoDbInfo.id);
                 if (isFinished) stopTrakt(100);
                 else stopTrakt(getPercentProgress(position));
             } else { // case already treated by return

@@ -67,6 +67,8 @@ import android.view.WindowManager;
 import android.widget.EditText;
 import com.archos.mediacenter.video.utils.CategoryAutoTagger;
 import com.archos.mediacenter.video.utils.CategoryNameMatcher;
+import com.archos.mediacenter.video.utils.CategoryPills;
+import com.archos.mediacenter.video.utils.CategoryPlayers;
 import com.archos.mediacenter.video.utils.VideoTagsDb;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.Toolbar;
@@ -145,6 +147,7 @@ import java.text.DateFormat;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
@@ -290,6 +293,7 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
     private TextView mAudioTrackTextView;
     private TextView mFileSize;
     private TextView mDuration;
+    private TextView mWatchCountTextView;
     private TextView mVideoTrackTextView;
     private CardView mFileInfoContainer;
 
@@ -320,6 +324,10 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
     private FloatingActionButton mGenericPlayButton;
     private Button mResumeLocalButton;
     private Button mPlayButton;
+    // when the categories of the video have different players: the player of each of the play and resume
+    // buttons, and the buttons added for the other players with the button each one repeats
+    private final Map<View, String> mButtonPlayer = new HashMap<>();
+    private final Map<View, View> mExtraButtonBase = new HashMap<>();
     private Button mNextEpisodeButton;
     private Button mListEpisodesButton;
     private Button mLikeButton;
@@ -328,8 +336,6 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
     private ChipGroup mCategoryChips;
     private TextView mCategoriesHint;
     private AlertDialog mCategoriesDialog;
-    // text and icon of the solid white pill of a category the video is in (Edit categories dialog)
-    private static final int PILL_DARK_TEXT = 0xFF222222;
     private ImageView mPosterImageView;
 
     /** The next episode, if there is one. */
@@ -518,6 +524,7 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         mFileSize = (TextView)mRoot.findViewById(R.id.filesize);
         mFileError = (TextView)mRoot.findViewById(R.id.file_error);
         mDuration = (TextView)mRoot.findViewById(R.id.duration);
+        mWatchCountTextView = (TextView)mRoot.findViewById(R.id.watch_count);
         mFileInfoAudioVideoContainer = mRoot.findViewById(R.id.audio_video_info);
         mSubtitleTrack = (TextView)mRoot.findViewById(R.id.subtitle_track);
         mSubtitleTrack.setVisibility(View.GONE);
@@ -678,7 +685,8 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
                     }
                 }
                 if (isFilePlayable) {
-                    PlayUtils.startVideo(getActivity(),
+                    // the player of the categories, which asks first when they differ
+                    CategoryPlayers.start(getActivity(),
                             mCurrentVideo,
                             finalResume,
                             false,
@@ -764,6 +772,57 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         }
         else mResumeLocalButton.setVisibility(View.GONE);
         updateGenericButtonAction();
+        updatePlayerButtons();
+    }
+
+    /** @return the players of the categories of the video, none while it is not in the library */
+    private List<String> categoryPlayers() {
+        if (mCurrentVideo == null || !isAdded() || !mCurrentVideo.isIndexed()) return Collections.emptyList();
+        return CategoryPlayers.forVideo(requireContext(), mCurrentVideo.getFilePath());
+    }
+
+    /**
+     * Where the categories of the video have different players, each play and resume button comes once
+     * per player, named after it.
+     */
+    private void updatePlayerButtons() {
+        for (View extra : mExtraButtonBase.keySet()) ((ViewGroup) extra.getParent()).removeView(extra);
+        mExtraButtonBase.clear();
+        mButtonPlayer.clear();
+        List<String> players = categoryPlayers();
+        if (players.size() < 2) return;
+        for (Button base : new Button[]{mPlayButton, mResumeLocalButton, mRemoteResumeButton}) {
+            CharSequence text = base.getText();
+            ViewGroup parent = (ViewGroup) base.getParent();
+            int index = parent.indexOfChild(base);
+            for (int i = 0; i < players.size(); i++) {
+                Button button = base;
+                if (i > 0) {
+                    button = cloneButton(base);
+                    parent.addView(button, index + i);
+                    mExtraButtonBase.put(button, base);
+                }
+                button.setText(getString(R.string.video_tags_button_with, text,
+                        CategoryPlayers.label(requireContext(), players.get(i))));
+                mButtonPlayer.put(button, players.get(i));
+            }
+        }
+    }
+
+    // a button looking like the one it repeats; it follows its visibility as long as updatePlayerButtons runs after it changes
+    private Button cloneButton(Button base) {
+        Button button = new Button(base.getContext());
+        ViewGroup.LayoutParams params = base.getLayoutParams();
+        button.setLayoutParams(params instanceof LinearLayout.LayoutParams
+                ? new LinearLayout.LayoutParams((LinearLayout.LayoutParams) params) : params);
+        button.setBackground(base.getBackground().getConstantState().newDrawable());
+        button.setPaddingRelative(base.getPaddingStart(), base.getPaddingTop(), base.getPaddingEnd(), base.getPaddingBottom());
+        button.setGravity(base.getGravity());
+        android.graphics.drawable.Drawable icon = base.getCompoundDrawablesRelative()[0];
+        if (icon != null) button.setCompoundDrawablesRelativeWithIntrinsicBounds(icon.getConstantState().newDrawable(), null, null, null);
+        button.setVisibility(base.getVisibility());
+        button.setOnClickListener(this);
+        return button;
     }
 
     @Override
@@ -914,6 +973,7 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
 
             mFileNameTextView.setText(video.getFilenameNonCryptic());
             mFilePathTextView.setText(VideoInfoCommonClass.getParentPath(video));
+            showWatchCount(video);
 
             updateActionButtons();
 
@@ -1003,6 +1063,8 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         }
         tintCategoryChips();
         mCategoriesContainer.setVisibility(categories.isEmpty() ? View.GONE : View.VISIBLE);
+        // the players of the categories changed with them; the buttons start from their own texts
+        updateActionButtons();
     }
 
     private void tintCategoryChips() {
@@ -1065,8 +1127,8 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
     }
 
     /**
-     * Pills of the categories in order whose name contains the search text: solid white with a minus
-     * if the video is in the category, white outline with a plus otherwise.
+     * Pills of the categories in order whose name contains the search text: solid white
+     * if the video is in the category, white outline otherwise.
      */
     private void fillCategoryPills(ChipGroup pills, TextView noMatch, EditText search,
                                    List<VideoTagsDb.Category> order, String path) {
@@ -1076,31 +1138,18 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         for (VideoTagsDb.Category category : VideoTagsDb.INSTANCE.getAllCategories(requireContext())) existing.add(category.id);
         List<Long> mine = new ArrayList<>();
         for (VideoTagsDb.Category category : VideoTagsDb.INSTANCE.getCategories(requireContext(), path)) mine.add(category.id);
-        float stroke = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1, getResources().getDisplayMetrics());
         pills.removeAllViews();
         for (VideoTagsDb.Category category : order) {
             // a category taken off its last video no longer exists
             if (!existing.contains(category.id) || !CategoryNameMatcher.nameContains(category.name, query)) continue;
             final boolean in = mine.contains(category.id);
-            int foreground = in ? PILL_DARK_TEXT : Color.WHITE;
-            Chip pill = new Chip(pills.getContext());
-            pill.setText(category.name);
-            pill.setCheckable(false);
-            pill.setChipIconResource(in ? R.drawable.ic_chip_minus : R.drawable.ic_menu_add);
-            pill.setChipIconVisible(true);
-            pill.setChipIconTint(ColorStateList.valueOf(foreground));
-            pill.setTextColor(foreground);
-            pill.setChipBackgroundColor(ColorStateList.valueOf(in ? Color.WHITE : Color.TRANSPARENT));
-            pill.setChipStrokeColor(ColorStateList.valueOf(Color.WHITE));
-            pill.setChipStrokeWidth(in ? 0 : stroke);
-            pill.setContentDescription(getString(in ? R.string.video_tags_pill_remove : R.string.video_tags_pill_add, category.name));
-            pill.setOnClickListener(v -> {
-                if (in) VideoTagsDb.INSTANCE.removeFromCategory(requireContext(), path, category.id);
-                else VideoTagsDb.INSTANCE.addToCategory(requireContext(), path, category.name);
-                updateTagViews();
-                fillCategoryPills(pills, noMatch, search, order, path);
-            });
-            pills.addView(pill);
+            CategoryPills.add(pills, category.name, in,
+                    getString(in ? R.string.video_tags_pill_remove : R.string.video_tags_pill_add, category.name), v -> {
+                        if (in) VideoTagsDb.INSTANCE.removeFromCategory(requireContext(), path, category.id);
+                        else VideoTagsDb.INSTANCE.addToCategory(requireContext(), path, category.name);
+                        updateTagViews();
+                        fillCategoryPills(pills, noMatch, search, order, path);
+                    });
         }
         boolean searching = !CategoryNameMatcher.normalize(query).isEmpty();
         noMatch.setVisibility(searching && pills.getChildCount() == 0 ? View.VISIBLE : View.GONE);
@@ -1139,11 +1188,14 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         if (mCategoriesDialog == dialog) mCategoriesDialog = null;
     }
 
+    // the library the video is in, filtered on the category
     private void showCategoryPage(long categoryId) {
+        if (mCurrentVideo == null) return;
         // MainActivity is singleTask: this brings it back and finishes this activity
         Intent intent = new Intent(requireActivity(), MainActivity.class);
         intent.setAction(MainActivity.ACTION_SHOW_VIDEO_CATEGORY);
         intent.putExtra(MainActivity.EXTRA_VIDEO_CATEGORY_ID, categoryId);
+        intent.putExtra(MainActivity.EXTRA_VIDEO_PATH, mCurrentVideo.getFilePath());
         startActivity(intent);
     }
 
@@ -1228,6 +1280,20 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         return mBitmap;
     }
 
+    /** How many times the video was watched; only a video of the library has a count to show. */
+    private void showWatchCount(Video video) {
+        if (mWatchCountTextView == null) return;
+        if (!video.isIndexed()) {
+            mWatchCountTextView.setVisibility(View.GONE);
+            return;
+        }
+        int count = video.getWatchCount();
+        mWatchCountTextView.setText(count > 0
+                ? getResources().getQuantityString(R.plurals.video_watch_count, count, count)
+                : getString(R.string.video_watch_count_never));
+        mWatchCountTextView.setVisibility(View.VISIBLE);
+    }
+
     private boolean shouldChangeVideo(Video v1, Video v2) {
         if (log.isDebugEnabled()) log.debug("shouldChangeVideo: called on videos {} and {}", ((v1 == null) ? "null" : v1.getFilePath()), ((v2 == null) ? "null" : v2.getFilePath()));
         if (v1==null || v2==null) { if (log.isDebugEnabled()) log.debug("foundDifferencesRequiringDetailsUpdate null"); return true;}
@@ -1236,6 +1302,7 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         if (v1.hasScraperData() != v2.hasScraperData()) { if (log.isDebugEnabled()) log.debug("foundDifferencesRequiringDetailsUpdate hasScraperData"); return true;}
         if (v1.getResumeMs() != v2.getResumeMs()) { if (log.isDebugEnabled()) log.debug("foundDifferencesRequiringDetailsUpdate resumeMs"); return true;}
         if (v1.isWatched() != v2.isWatched()) { if (log.isDebugEnabled()) log.debug("foundDifferencesRequiringDetailsUpdate isWatched"); return true;}
+        if (v1.getWatchCount() != v2.getWatchCount()) { if (log.isDebugEnabled()) log.debug("foundDifferencesRequiringDetailsUpdate watchCount"); return true;}
         if (v1.isUserHidden() != v2.isUserHidden()) { if (log.isDebugEnabled()) log.debug("foundDifferencesRequiringDetailsUpdate isUserHidden"); return true;}
         if (v1.getPosterUri()!=null&&!v1.getPosterUri().equals(v2.getPosterUri())
                 ||v2.getPosterUri()!=null&&!v2.getPosterUri().equals(v1.getPosterUri())) { if (log.isDebugEnabled()) log.debug("foundDifferencesRequiringDetailsUpdate getPosterUri"); return true;}
@@ -1386,6 +1453,14 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         }
     }
 
+    /** @return the player of the categories for that play or resume button, null for the player setting's */
+    private String playerOf(View button) {
+        String player = mButtonPlayer.get(button);
+        if (player != null) return player;
+        List<String> players = categoryPlayers();
+        return players.size() == 1 ? players.get(0) : null;
+    }
+
     @Override
     public void onClick(View view) {
         if (log.isDebugEnabled()) log.debug("onClick");
@@ -1397,16 +1472,18 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
             showEditCategories();
             return;
         }
-        if(view == mPlayButton || view == mResumeLocalButton || view == mRemoteResumeButton) {
+        // a button added for another player does what the one it repeats does
+        final View action = mExtraButtonBase.containsKey(view) ? mExtraButtonBase.get(view) : view;
+        if(action == mPlayButton || action == mResumeLocalButton || action == mRemoteResumeButton) {
             int resume = 0;
             int resumePos = -1;
-            if (view == mPlayButton) {
+            if (action == mPlayButton) {
                 resume = PlayerService.RESUME_NO;
-            } else if (view == mResumeLocalButton) {
+            } else if (action == mResumeLocalButton) {
                 resume = PlayerService.RESUME_FROM_LOCAL_POS;
                 resumePos = mCurrentVideo.getResumeMs();
                 if (log.isDebugEnabled()) log.debug("onClick: resume from local resumePos={}", resumePos);
-            } else if (view == mRemoteResumeButton) {
+            } else if (action == mRemoteResumeButton) {
                 resume = PlayerService.RESUME_FROM_REMOTE_POS;
                 resumePos = mCurrentVideo.getRemoteResumeMs();
                 if (log.isDebugEnabled()) log.debug("onClick: resume from remote resumePos={}", resumePos);
@@ -1431,7 +1508,8 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
                         false,
                         resumePos,
                         this,
-                        getActivity().getIntent().getLongExtra(VideoInfoActivity.EXTRA_PLAYLIST_ID, -1));
+                        getActivity().getIntent().getLongExtra(VideoInfoActivity.EXTRA_PLAYLIST_ID, -1),
+                        playerOf(view));
             } else {
                 Toast.makeText(getActivity(), R.string.player_err_cantplayvideo, Toast.LENGTH_SHORT).show();
             }

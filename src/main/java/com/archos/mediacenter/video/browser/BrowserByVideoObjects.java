@@ -56,6 +56,7 @@ import com.archos.mediacenter.video.browser.presenter.VideoGridShortPresenter;
 import com.archos.mediacenter.video.browser.presenter.VideoListPresenter;
 import com.archos.mediacenter.video.info.VideoInfoActivity;
 import com.archos.mediacenter.video.player.PlayerActivity;
+import com.archos.mediacenter.video.utils.CategoryPlayers;
 import com.archos.mediacenter.video.utils.ExternalPlayerResultListener;
 import com.archos.mediacenter.video.utils.ExternalPlayerWithResultStarter;
 import com.archos.mediacenter.video.utils.PlayUtils;
@@ -270,7 +271,8 @@ public abstract class BrowserByVideoObjects extends Browser implements CommonPre
     }
 
     public void startVideo(Video video, int resume) {
-        PlayUtils.startVideo(getActivity(),
+        // the player of the video's categories, if any
+        CategoryPlayers.start(getActivity(),
                 video,
                 resume,
                 true, -1, this, -1);

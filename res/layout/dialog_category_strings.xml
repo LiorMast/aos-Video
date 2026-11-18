@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Category settings dialog: renaming, the default player, the linked categories, then a field to attach a
+     string (plain or a regular expression, giving the category or keeping it off) and the strings as pills.
+     The whole content scrolls when it is taller than the dialog. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="?attr/dialogPreferredPadding"
+        android:paddingTop="@dimen/video_info_margin_half"
+        android:paddingEnd="?attr/dialogPreferredPadding">
+
+        <Button
+            android:id="@+id/dialog_category_rename"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="start|center_vertical"
+            android:text="@string/video_tags_rename_category" />
+
+        <Button
+            android:id="@+id/dialog_category_player"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="start|center_vertical" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/video_info_margin_half"
+            android:text="@string/video_tags_links_title"
+            android:textAppearance="?android:attr/textAppearanceSmall" />
+
+        <!-- Chip requires a MaterialComponents theme; the app themes are AppCompat -->
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/dialog_category_links"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/video_info_margin_quarter"
+            android:theme="@style/Theme.MaterialComponents.Bridge"
+            app:chipSpacingHorizontal="@dimen/video_info_margin_quarter" />
+
+        <!-- the categories linked one way to this one: adding them adds this one -->
+        <TextView
+            android:id="@+id/dialog_category_linked_from"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:visibility="gone" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/video_info_margin_simple"
+            android:text="@string/video_tags_strings_hint"
+            android:textAppearance="?android:attr/textAppearanceSmall" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/dialog_category_new_string"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:hint="@string/video_tags_new_string"
+                android:imeOptions="actionDone|flagNoExtractUi"
+                android:importantForAutofill="no"
+                android:inputType="text|textNoSuggestions"
+                android:maxLength="200"
+                android:maxLines="1" />
+
+            <ImageButton
+                android:id="@+id/dialog_category_add_string"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/video_tags_add_string"
+                android:scaleType="center"
+                android:src="@drawable/ic_menu_add" />
+        </LinearLayout>
+
+        <CheckBox
+            android:id="@+id/dialog_category_string_regex"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/video_tags_string_regex" />
+
+        <CheckBox
+            android:id="@+id/dialog_category_string_except"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/video_tags_string_except" />
+
+        <TextView
+            android:id="@+id/dialog_category_strings_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/video_info_margin_half"
+            android:text="@string/video_tags_strings_include_title"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:visibility="gone" />
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/dialog_category_strings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/video_info_margin_quarter"
+            android:theme="@style/Theme.MaterialComponents.Bridge"
+            app:chipSpacingHorizontal="@dimen/video_info_margin_quarter" />
+
+        <TextView
+            android:id="@+id/dialog_category_except_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/video_info_margin_half"
+            android:text="@string/video_tags_strings_except_title"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:visibility="gone" />
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/dialog_category_except_strings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/video_info_margin_quarter"
+            android:paddingBottom="@dimen/video_info_margin_half"
+            android:theme="@style/Theme.MaterialComponents.Bridge"
+            app:chipSpacingHorizontal="@dimen/video_info_margin_quarter" />
+    </LinearLayout>
+</ScrollView>

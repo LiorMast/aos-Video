@@ -19,6 +19,7 @@ package com.archos.mediacenter.video.browser.filebrowsing;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -29,12 +30,13 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
-import android.text.format.DateFormat;
 import android.view.ContextMenu;
 import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewStub;
 import android.widget.AdapterView;
 import android.widget.Button;
@@ -65,9 +67,11 @@ import com.archos.mediacenter.utils.videodb.XmlDb;
 import com.archos.mediacenter.video.CustomApplication;
 import com.archos.mediacenter.video.R;
 import com.archos.mediacenter.video.browser.Browser;
+import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.ShuffleMenuButton;
 import com.archos.mediacenter.video.browser.BrowserByVideoObjects;
 import com.archos.mediacenter.video.browser.BrowserCategory;
 import com.archos.mediacenter.video.browser.ThumbnailRequesterVideo;
+import com.archos.mediacenter.video.browser.VideoTagsFilterDrawer;
 import com.archos.mediacenter.video.browser.adapters.PresenterAdapterInterface;
 import com.archos.mediacenter.video.browser.adapters.mappers.VideoCursorMapper;
 import com.archos.mediacenter.video.browser.adapters.object.NonIndexedVideo;
@@ -78,8 +82,10 @@ import com.archos.mediacenter.video.browser.presenter.Metafile2GridPresenter;
 import com.archos.mediacenter.video.browser.presenter.Metafile2ListPresenter;
 import com.archos.mediacenter.video.browser.presenter.VideoPresenter;
 import com.archos.mediacenter.video.ui.NovaProgressDialog;
+import com.archos.mediacenter.video.utils.CategoryAutoTagger;
 import com.archos.mediacenter.video.utils.PlayUtils;
 import com.archos.mediacenter.video.utils.VideoPreferencesCommon;
+import com.archos.mediacenter.video.utils.VideoTagsFilter;
 import com.archos.mediacenter.video.utils.VideoUtils;
 
 import org.slf4j.Logger;
@@ -87,9 +93,10 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
 
 abstract public class BrowserByFolder extends BrowserByVideoObjects implements
@@ -131,6 +138,17 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
     private static final String SHUFFLE_STATE = "shuffleState";
     private FolderShuffle mShuffle = new FolderShuffle();
     private AlertDialog mShuffleHistoryDialog;
+
+    // the filter drawer (likes and categories), which the subfolders opened from here start with
+    private VideoTagsFilter mFilter = new VideoTagsFilter();
+    private VideoTagsFilterDrawer mFilterDrawer;
+    // what an active filter keeps, read in the background; null until then, and with no filter
+    private VideoTagsFilter.Matcher mFilterMatcher;
+    // counts the filter changes, so that a matcher read for an older one is dropped
+    private int mFilterGeneration;
+    // the paths of the indexed videos of the folder, whose file name rules the filter applies first
+    private List<String> mIndexedPaths = new ArrayList<>();
+    private ExecutorService mFilterWorker;
 
     /**
      * Synchronization between the CursorLoader (thread) and the FileManagerCore
@@ -181,6 +199,8 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
         mSortOrder = mPreferences.getString(SORT_PARAM_KEY, DEFAULT_SORT);
         if (bundle != null)
             mShuffle = FolderShuffle.fromLongArray(bundle.getLongArray(SHUFFLE_STATE));
+        // the parent folder's filter comes in the arguments
+        mFilter = VideoTagsFilter.fromBundle(b);
         if (mCurrentDirectory == null)
             mCurrentDirectory = getDefaultDirectory();
         mFileList = new ArrayList<>();
@@ -213,6 +233,9 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
             }
             listFiles(true);
         }
+        // categories may have been deleted or their strings changed on the Category settings screen meanwhile
+        if (mFilterDrawer != null) mFilterDrawer.refresh();
+        applyFilter(false);
     }
 
     @Override
@@ -269,10 +292,16 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
                         mSortModeSubmenu.selectSubmenuItem(position < 0 ? 0 : position);
                     }
                 }
-                menu.add(Menu.NONE, R.string.shuffle_videos, Menu.NONE, R.string.shuffle_videos)
-                        .setIcon(R.drawable.ic_menu_shuffle)
-                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+                MenuItem shuffle = menu.add(Menu.NONE, R.string.shuffle_videos, Menu.NONE, R.string.shuffle_videos)
+                        .setIcon(R.drawable.ic_menu_shuffle);
+                shuffle.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+                // a long press on the icon opens the history
+                ShuffleMenuButton.install(requireContext(), shuffle, BrowserByFolder.this::shuffle,
+                        BrowserByFolder.this::showShuffleHistory);
                 menu.add(Menu.NONE, R.string.shuffle_history, Menu.NONE, R.string.shuffle_history);
+                menu.add(Menu.NONE, R.string.video_tags_filter, Menu.NONE, R.string.video_tags_filter)
+                        .setIcon(R.drawable.ic_menu_filter)
+                        .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
             }
             @Override
             public void onPrepareMenu(Menu menu) {
@@ -285,11 +314,13 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
             @Override
             public boolean onMenuItemSelected(MenuItem item) {
                 if (item.getItemId() == R.string.shuffle_videos) {
-                    mShuffle.shuffle(ThreadLocalRandom.current(), System.currentTimeMillis());
-                    applyShuffleOrder();
+                    shuffle();
                     return true;
                 } else if (item.getItemId() == R.string.shuffle_history) {
                     showShuffleHistory();
+                    return true;
+                } else if (item.getItemId() == R.string.video_tags_filter) {
+                    if (mFilterDrawer != null) mFilterDrawer.open();
                     return true;
                 }
                 return false;
@@ -298,8 +329,48 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
     }
 
     @Override
+    public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
+        View content = super.onCreateView(inflater, container, savedInstanceState);
+        mFilterDrawer = VideoTagsFilterDrawer.wrap(this, content, mFilter, () -> applyFilter(true));
+        return mFilterDrawer.getView();
+    }
+
+    /**
+     * Shows the files the filter keeps: reads what it keeps in the background (after giving the folder's
+     * videos the categories their file names call for), then lists the folder again. With no filter, at once.
+     * @param changed false when the page only shows again: with no filter, the list stays as it is
+     */
+    private void applyFilter(boolean changed) {
+        if (!isAdded()) return;
+        VideoTagsFilterDrawer.showSummary(this, mFilter.summary(requireContext()));
+        final int generation = ++mFilterGeneration;
+        mFilterMatcher = null;
+        if (!mFilter.isActive()) {
+            if (!changed) return;
+            updateAdapterIfReady();
+            requireActivity().invalidateOptionsMenu();
+            return;
+        }
+        if (mFilterWorker == null) mFilterWorker = Executors.newSingleThreadExecutor();
+        final VideoTagsFilter filter = new VideoTagsFilter(mFilter);
+        final List<String> paths = new ArrayList<>(mIndexedPaths);
+        final Context context = requireContext().getApplicationContext();
+        mFilterWorker.execute(() -> {
+            if (filter.usesCategories() && !paths.isEmpty()) CategoryAutoTagger.syncPaths(context, paths);
+            final VideoTagsFilter.Matcher matcher = filter.matcher(context);
+            mHandler.post(() -> {
+                if (generation != mFilterGeneration || !isAdded()) return;
+                mFilterMatcher = matcher;
+                updateAdapterIfReady();
+                requireActivity().invalidateOptionsMenu();
+            });
+        });
+    }
+
+    @Override
     public void onDestroyView() {
         super.onDestroyView();
+        mFilterDrawer = null;
         if (mThemeChangeListener != null && getActivity() != null) {
             ThemeManager.getInstance(getActivity()).unregisterThemeChangeListener(mThemeChangeListener);
         }
@@ -308,6 +379,8 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
     @Override
     public void onPause() {
         mIsActive = false;
+        // the next page has no filter
+        VideoTagsFilterDrawer.showSummary(this, null);
         super.onPause();
     }
 
@@ -329,6 +402,7 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
     @Override
     public void onDestroy() {
         super.onDestroy();
+        if (mFilterWorker != null) mFilterWorker.shutdownNow();
         mPreferences.edit()
                 .putString(SORT_PARAM_KEY, mSortOrder)
                 .apply();
@@ -350,6 +424,7 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
         state.putBoolean(SHORTCUT_SELECTED, mShortcutSelected);
         state.putString(SORT_PARAM_KEY, mSortOrder);
         state.putLongArray(SHUFFLE_STATE, mShuffle.toLongArray());
+        mFilter.toBundle(state);
     }
 
     public Loader<Cursor> onCreateLoader(int id, Bundle args) {
@@ -687,6 +762,7 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
                 indexedVideosMap.put(key, video);
                 mCursor.moveToNext();
             }
+            mIndexedPaths = new ArrayList<>(indexedVideosMap.keySet());
             // Must not close the cursor here, else it fails when recreating the fragment from backstack (i.e. when back from a sub-directory)
 
             int positionInAdapter = 0;
@@ -724,6 +800,9 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
                 Object newObject = null;
                 String key = VideoUtils.getMediaLibCompatibleFilepathFromUri(file.getUri());
                 Video video = indexedVideosMap.get(key);
+                // the filter keeps only liked or categorized library videos (none while it is being read)
+                if (mFilter.isActive() && (mFilterMatcher == null || !mFilterMatcher.matches(key, video != null)))
+                    continue;
                 if (video != null) {
                     video.setStreamingUri(file.getUri());
                     newObject = video; // Add an indexed video object
@@ -809,32 +888,14 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
         requireActivity().invalidateOptionsMenu();
     }
 
+    private void shuffle() {
+        mShuffle.shuffle(ThreadLocalRandom.current(), System.currentTimeMillis());
+        applyShuffleOrder();
+    }
+
     private void showShuffleHistory() {
-        java.text.DateFormat timeFormat = DateFormat.getTimeFormat(requireContext());
-        List<CharSequence> choices = new ArrayList<>();
-        if (mShuffle.isShuffled())
-            choices.add(getString(R.string.shuffle_history_current, timeFormat.format(new Date(mShuffle.getCurrent().createdAtMs))));
-        List<FolderShuffle.Entry> previous = mShuffle.getPrevious();
-        for (int i = 0; i < previous.size(); i++) {
-            String time = timeFormat.format(new Date(previous.get(i).createdAtMs));
-            choices.add(i == 0 ? getString(R.string.shuffle_history_previous, time)
-                    : getResources().getQuantityString(R.plurals.shuffle_history_ago, i + 1, i + 1, time));
-        }
-        choices.add(getString(R.string.shuffle_history_sorted));
-        final int firstPrevious = mShuffle.isShuffled() ? 1 : 0;
-        final int sorted = choices.size() - 1;
-        final int checked = mShuffle.isShuffled() ? 0 : sorted;
-        mShuffleHistoryDialog = new AlertDialog.Builder(requireContext())
-                .setTitle(R.string.shuffle_history)
-                .setSingleChoiceItems(choices.toArray(new CharSequence[0]), checked, (dialog, which) -> {
-                    dialog.dismiss();
-                    if (which == checked) return;
-                    if (which == sorted) mShuffle.showSorted();
-                    else mShuffle.select(which - firstPrevious);
-                    applyShuffleOrder();
-                })
-                .setOnDismissListener(dialog -> mShuffleHistoryDialog = null)
-                .show();
+        mShuffleHistoryDialog = ShuffleMenuButton.showHistory(requireContext(), mShuffle, this::applyShuffleOrder,
+                () -> mShuffleHistoryDialog = null);
     }
 
     protected boolean shouldForceVideoSelection() {
@@ -936,6 +997,8 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
         args.putParcelable(CURRENT_DIRECTORY, metaFile2.getUri());
         args.putString(TITLE, metaFile2.getName());
         args.putBoolean(SHORTCUT_SELECTED, mShortcutSelected);
+        // the subfolder opens with this folder's filter
+        mFilter.toBundle(args);
         Fragment f;
         try {
             f = getClass().getConstructor().newInstance();

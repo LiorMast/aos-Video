@@ -726,11 +726,26 @@
     <string name="sort_by_recently_added_episode_desc">Recently added episodes first</string>
     <string name="sort_by_size_asc">Sort by size (smallest first)</string>
     <string name="sort_by_size_desc">Sort by size (largest first)</string>
+    <!-- Sort menu: the videos watched the most times first -->
+    <string name="sort_by_watch_count_desc">Sort by times watched (most first)</string>
+    <!-- Sort menu: the videos watched the fewest times first, the ones never watched on top -->
+    <string name="sort_by_watch_count_asc">Sort by times watched (fewest first)</string>
+    <!-- Video details: shown for a video of the library that was never watched -->
+    <string name="video_watch_count_never">Not watched yet</string>
+    <!-- Video details, and spoken description of the count in a list row: how many times the video was watched. %d is the number of times -->
+    <plurals name="video_watch_count">
+        <item quantity="one">Watched %d time</item>
+        <item quantity="other">Watched %d times</item>
+    </plurals>
+    <!-- List row of a video, next to its progress: how many times it was watched. %1$d is the number of times -->
+    <string name="video_watch_count_short">%1$d×</string>
 
     <!-- Folder browser button: shows the videos of the folder in a new random order -->
     <string name="shuffle_videos">Shuffle</string>
     <!-- Folder browser menu item and dialog title: go back to an earlier random order of the folder, or to its sort order -->
     <string name="shuffle_history">Shuffle history</string>
+    <!-- Toast after a long press on the Shuffle button (which opens the shuffle history) before any shuffle -->
+    <string name="shuffle_history_none">No shuffle yet</string>
     <!-- Shuffle history choice: the random order shown now. %1$s is the time it was made -->
     <string name="shuffle_history_current">Current shuffle (%1$s)</string>
     <!-- Shuffle history choice: the random order shown before the current one. %1$s is the time it was made -->
@@ -755,16 +770,16 @@
     <string name="video_tags_new_category">New category…</string>
     <!-- Hint in the field where the name of a new category is typed -->
     <string name="video_tags_category_name">Category name</string>
-    <!-- Edit categories dialog: hint of the field filtering the categories by name as you type -->
+    <!-- Edit categories dialog and Category settings screen: hint of the field filtering the categories by name as you type -->
     <string name="video_tags_search_hint">Search categories</string>
-    <!-- Edit categories dialog: shown when no category name contains what was typed in the search field -->
+    <!-- Edit categories dialog and Category settings screen: shown when no category name contains what was typed in the search field -->
     <string name="video_tags_no_match">No matching category</string>
     <!-- Edit categories dialog, spoken description of the pill of a category the video is not in (tap to add it). %1$s is the category name -->
     <string name="video_tags_pill_add">Add %1$s</string>
     <!-- Edit categories dialog, spoken description of the pill of a category the video is in (tap to remove it). %1$s is the category name -->
     <string name="video_tags_pill_remove">Remove %1$s</string>
-    <!-- New category dialog: explains that library videos whose file name contains the category name (as whole words) are put in it automatically -->
-    <string name="video_tags_new_category_hint">Videos whose file name contains this name get it too.</string>
+    <!-- New category dialog: explains that library videos whose file name contains the category name (as whole words, in any of their forms: "sitting" for "sit") are put in it automatically -->
+    <string name="video_tags_new_category_hint">Videos whose file name contains this name, or another form of it (sitting for sit), get it too.</string>
     <!-- Drawer entry and page title: the videos that are liked or in a category -->
     <string name="video_tags_page_title">Liked &amp; categories</string>
     <!-- Liked & categories page title when it shows only liked videos -->
@@ -774,15 +789,31 @@
     <!-- Liked & categories page: toolbar button and dialog title to pick the categories to show -->
     <string name="video_tags_filter">Filter by category</string>
     <!-- Filter by category dialog: show all categories again -->
+    <!-- Category settings: the player the category opens its videos with. %1$s is its name -->
+    <string name="video_tags_player_summary">Default player: %1$s</string>
+    <string name="video_tags_player_title">Default player</string>
+    <string name="video_tags_player_none">None (use the player setting)</string>
+    <string name="video_tags_player_nova">Nova player</string>
+    <!-- Button and menu entry of a video whose categories have different players. %1$s is the player -->
+    <string name="video_tags_play_with">Play with %1$s</string>
+    <!-- A button of the video details page, with the player it uses. %1$s is the button text, %2$s the player -->
+    <string name="video_tags_button_with">%1$s (%2$s)</string>
+    <string name="video_tags_choose_player">Play with</string>
+    <!-- Title of the row of the categories selected most recently in the category filter -->
+    <string name="video_tags_recent">Recent</string>
     <string name="video_tags_clear">Clear</string>
     <!-- Liked & categories page: shown when no video matches -->
     <string name="video_tags_empty">No video here yet. Like videos or give them categories from their details page.</string>
     <!-- Video details: shown instead of Like and categories for a video that is not in the library -->
     <string name="video_tags_not_in_library">Add this video to the library to like it and give it categories.</string>
-    <!-- Liked & categories page menu item, and title of the screen listing the categories to delete them -->
+    <!-- Liked & categories page menu item, and title of the screen listing the categories to attach strings to them or delete them -->
     <string name="video_tags_settings">Category settings</string>
+    <!-- Liked & categories page: menu item (checked while on) and page title showing the library videos that are in no category -->
+    <string name="video_tags_uncategorized">Uncategorized videos</string>
+    <!-- Liked & categories page, showing the uncategorized videos: shown when there is none -->
+    <string name="video_tags_no_uncategorized">Every video here has a category.</string>
     <!-- Category settings screen: explanation above the list of categories -->
-    <string name="video_tags_settings_hint">Tap a category to delete it.</string>
+    <string name="video_tags_settings_hint">Tap a category to rename it, link it to others, attach file name strings or regular expressions to it, or delete it.</string>
     <!-- Category settings screen: shown when there is no category -->
     <string name="video_tags_no_categories">No categories yet. Add them from the details page of a video.</string>
     <!-- Category settings screen: number of videos in a category -->
@@ -799,6 +830,138 @@
     </plurals>
     <!-- Category settings screen: button deleting a category -->
     <string name="video_tags_delete">Delete</string>
+    <!-- Category settings screen, under the video count of a category: the strings attached to it. %1$s is the list of strings, separated by commas -->
+    <string name="video_tags_strings_summary">File names with: %1$s</string>
+    <!-- Category dialog of the Category settings screen (titled with the category name): what the strings attached to the category do -->
+    <string name="video_tags_strings_hint">Videos whose file name contains one of these strings get this category too, unless you took it off them or their file name contains one of its except strings. Tap a string to remove it.</string>
+    <!-- Category dialog of the Category settings screen: hint of the field where a string to attach is typed -->
+    <string name="video_tags_new_string">Add a string</string>
+    <!-- Category dialog of the Category settings screen: spoken description of the plus button attaching the typed string -->
+    <string name="video_tags_add_string">Add the string</string>
+    <!-- Category dialog of the Category settings screen: button deleting the category -->
+    <string name="video_tags_delete_category">Delete category</string>
+    <!-- Category settings screen: shown once a string is attached. %1$d is the number of library videos that got the category because of it -->
+    <plurals name="video_tags_string_added">
+        <item quantity="one">%1$d video got this category</item>
+        <item quantity="other">%1$d videos got this category</item>
+    </plurals>
+    <!-- Category settings screen: shown once a string is removed. %1$d is the number of videos that had the category only because of it -->
+    <plurals name="video_tags_string_removed">
+        <item quantity="one">%1$d video lost this category</item>
+        <item quantity="other">%1$d videos lost this category</item>
+    </plurals>
+    <!-- Category dialog of the Category settings screen: check box making the typed string a regular expression (e.g. S0[1-3]E), matched without case anywhere in the file name -->
+    <string name="video_tags_string_regex">Regular expression</string>
+    <!-- Category dialog of the Category settings screen: check box making the typed string an except string: the files whose name contains it don't get the category automatically -->
+    <string name="video_tags_string_except">Except: files with it don\'t get the category</string>
+    <!-- Category dialog of the Category settings screen: hint of the string field when "Regular expression" is checked -->
+    <string name="video_tags_new_regex">Add a regular expression</string>
+    <!-- Category dialog of the Category settings screen: title over the strings that give the category -->
+    <string name="video_tags_strings_include_title">File names with</string>
+    <!-- Category dialog of the Category settings screen: title over the except strings, which keep the category off the files containing them -->
+    <string name="video_tags_strings_except_title">Except file names with</string>
+    <!-- Category settings screen, under a category: its except strings, after its strings. %1$s is the list -->
+    <string name="video_tags_strings_except_summary">Except: %1$s</string>
+    <!-- Category settings screen: shown when the typed regular expression can't be used -->
+    <string name="video_tags_regex_invalid">Not a valid regular expression</string>
+    <!-- Category settings screen: shown when the typed string is already attached to the category -->
+    <string name="video_tags_string_taken">Already attached to this category</string>
+    <!-- Category dialog of the Category settings screen: button renaming the category -->
+    <string name="video_tags_rename_category">Rename category</string>
+    <!-- Category settings screen: shown when the new name of a category is blank or another category's -->
+    <string name="video_tags_name_taken">Give the category a name no other category has.</string>
+    <!-- Category settings screen: shown once a category is renamed. %1$d is the number of library videos whose file name has the new name, which got the category -->
+    <plurals name="video_tags_renamed">
+        <item quantity="one">Renamed. %1$d more video got this category</item>
+        <item quantity="other">Renamed. %1$d more videos got this category</item>
+    </plurals>
+    <!-- Category dialog of the Category settings screen: title over the categories linked to this one -->
+    <string name="video_tags_links_title">Adding it also adds</string>
+    <!-- Category dialog of the Category settings screen: pill opening the choice of a category to link to this one -->
+    <string name="video_tags_link_add">+ Link a category</string>
+    <!-- Title of the choice of a category to link. %1$s is the name of the category it is linked from -->
+    <string name="video_tags_link_title">Adding “%1$s” also adds</string>
+    <!-- Choice of a category to link: check box making the link go both ways -->
+    <string name="video_tags_link_two_way">Two-way: adding either one adds the other</string>
+    <!-- Choice of a category to link: shown when every other category is linked already, or there is no other category -->
+    <string name="video_tags_link_none">No other category to link</string>
+    <!-- Category dialog: what to do with a link, item turning a one-way link into a two-way one -->
+    <string name="video_tags_link_make_two_way">Make it two-way</string>
+    <!-- Category dialog: what to do with a link, item turning a two-way link into a one-way one, from this category -->
+    <string name="video_tags_link_make_one_way">Make it one-way</string>
+    <!-- Category dialog: what to do with a link, item removing it -->
+    <string name="video_tags_link_remove">Remove the link</string>
+    <!-- Category settings screen: under a category, the categories it is linked to. %1$s is the list, a two-way link marked with ⇄ -->
+    <string name="video_tags_links_summary">Also adds: %1$s</string>
+    <!-- Category dialog: the categories linked one way to this one. %1$s is the list -->
+    <string name="video_tags_linked_from">Also added with: %1$s</string>
+    <!-- Category settings screen: shown once categories are linked. %1$d is the number of videos that got a category because of it -->
+    <plurals name="video_tags_link_added">
+        <item quantity="one">Linked. %1$d video got a category</item>
+        <item quantity="other">Linked. %1$d videos got a category</item>
+    </plurals>
+
+    <!-- Drawer entry and page title: the libraries the user made, each showing the videos of one or more locations as one list -->
+    <string name="video_libraries_page_title">Libraries</string>
+    <!-- Libraries page: shown when there is no library -->
+    <string name="video_libraries_empty">No library yet. A library shows the videos of one or more folders, on this device or on the network, as one list.</string>
+    <!-- Libraries page menu item: makes a new library -->
+    <string name="video_library_new">New library</string>
+    <!-- Hint of the field where the name of a library is typed -->
+    <string name="video_library_name">Library name</string>
+    <!-- Libraries page: shown when the name typed for a new library is blank or another library has it -->
+    <string name="video_library_name_taken">Give the library a name no other library has.</string>
+    <!-- Libraries page, second line of a library: its number of locations -->
+    <plurals name="video_library_location_count">
+        <item quantity="one">%d location</item>
+        <item quantity="other">%d locations</item>
+    </plurals>
+    <!-- Libraries page, second line of a library that has no location yet -->
+    <string name="video_library_no_location">No location yet</string>
+    <!-- Library page menu item and button of its empty view: opens the screen where the library is edited -->
+    <string name="video_library_edit">Edit library</string>
+    <!-- Library page: shown when there is no video in the locations of the library -->
+    <string name="video_library_empty">No video here yet. The videos of a network folder show up once it has been scanned.</string>
+    <!-- Library page: shown when its filter drawer (liked only, categories, uncategorized) keeps none of its videos -->
+    <string name="video_library_no_filter_match">No video here matches the filter.</string>
+    <!-- Toast after tapping a category pill on the details page of a video that is in no library -->
+    <string name="video_tags_no_library_has_it">This video is in none of your libraries. Open its folder to filter by category there.</string>
+    <!-- Library edit screen: explanation above the list of locations -->
+    <string name="video_library_locations_hint">The videos in these folders show up in the library as one list, sorted and filtered like any other list.</string>
+    <!-- Library edit screen: shown when the library has no location -->
+    <string name="video_library_locations_empty">No location yet. Add the folders whose videos this library should show.</string>
+    <!-- Library edit screen: button adding a location, and title of the dialog where its kind is chosen -->
+    <string name="video_library_add_location">Add location</string>
+    <!-- Library edit screen: spoken description of the button taking a location out of the library. %1$s is the location -->
+    <string name="video_library_remove_location">Remove %1$s</string>
+    <!-- Library edit screen, under a network location whose videos are not in the video library: they will not show up -->
+    <string name="video_library_not_indexed">Not in the video library yet: its videos will not show up in this library</string>
+    <!-- Library edit screen, add location dialog: a folder of this device, chosen with the folder picker -->
+    <string name="video_library_source_device">Folder of this device…</string>
+    <!-- Library edit screen, add location dialog: network folders already in the video library -->
+    <string name="video_library_source_indexed">Network folders in the video library…</string>
+    <!-- Library edit screen, add location dialog: the network shortcuts, which may need to be added to the video library -->
+    <string name="video_library_source_shortcuts">Network shortcuts…</string>
+    <!-- Library edit screen: shown when there is no network folder in the video library -->
+    <string name="video_library_no_indexed">No network folder is in the video library yet.</string>
+    <!-- Library edit screen: shown when there is no network shortcut -->
+    <string name="video_library_no_shortcuts">No network shortcut yet. Make one from the Network page.</string>
+    <!-- Library edit screen: shown when every chosen location is in the library already -->
+    <string name="video_library_already_added">Already in the library.</string>
+    <!-- Library edit screen: title of the dialog asking to add network folders to the video library -->
+    <string name="video_library_index_title">Add to the video library?</string>
+    <!-- Library edit screen: asks to add network folders to the video library and scan them. %1$s is their list -->
+    <string name="video_library_index_message">Not in the video library yet, so their videos would not show up:\n%1$s\n\nAdd them to the video library and scan them now?</string>
+    <!-- Library edit screen: button adding network folders to the video library and to the library -->
+    <string name="video_library_index_yes">Add and scan</string>
+    <!-- Library edit screen menu item: renames the library -->
+    <string name="video_library_rename">Rename library</string>
+    <!-- Library edit screen menu item: deletes the library -->
+    <string name="video_library_delete">Delete library</string>
+    <!-- Library edit screen: title of the dialog confirming the deletion of a library. %1$s is its name -->
+    <string name="video_library_delete_title">Delete “%1$s”?</string>
+    <!-- Library edit screen: what deleting a library does -->
+    <string name="video_library_delete_message">The library goes. The videos and their folders stay where they are.</string>
 
     <string name="dec_choice_title">Choose decoder</string>
     <string name="dec_choice_summary">Advanced preference, may break video decoding.</string>

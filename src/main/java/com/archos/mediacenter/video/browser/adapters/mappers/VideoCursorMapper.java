@@ -60,6 +60,7 @@ public class VideoCursorMapper implements CompatibleCursorMapper {
     private int mGuessedVideoFormatColumn;
     private int mCountColumn;
     private int mPinnedColumn;
+    private int mWatchCountColumn;
 
     public void bindColumns(Cursor c) {
         mIdColumn = c.getColumnIndex(BaseColumns._ID);
@@ -93,6 +94,7 @@ public class VideoCursorMapper implements CompatibleCursorMapper {
         mPosterPathColumn = c.getColumnIndex(VideoLoader.COLUMN_COVER_PATH);
         mDurationColumn = c.getColumnIndex(VideoStore.Video.VideoColumns.DURATION);
         mLastTimePlayedColumn = c.getColumnIndex(VideoStore.Video.VideoColumns.ARCHOS_LAST_TIME_PLAYED);
+        mWatchCountColumn = c.getColumnIndex(VideoStore.Video.VideoColumns.ARCHOS_WATCH_COUNT);
         mResumeColumn = c.getColumnIndex(VideoStore.Video.VideoColumns.BOOKMARK);
         mBookmarkColumn = c.getColumnIndex(VideoStore.Video.VideoColumns.ARCHOS_BOOKMARK);
         mSubsColumn = c.getColumnIndex(VideoStore.Video.VideoColumns.SUBTITLE_COUNT_EXTERNAL);
@@ -117,6 +119,13 @@ public class VideoCursorMapper implements CompatibleCursorMapper {
 
 
     public Object bind(Cursor c) {
+        Object bound = bindVideo(c);
+        // a query that does not select the watch count leaves it at 0
+        if (bound instanceof Video && mWatchCountColumn >= 0) ((Video) bound).setWatchCount(c.getInt(mWatchCountColumn));
+        return bound;
+    }
+
+    private Object bindVideo(Cursor c) {
         final int scraperType = c.getInt(mScraperTypeColumn);
         final String filePath = c.getString(mPathColumn);
 

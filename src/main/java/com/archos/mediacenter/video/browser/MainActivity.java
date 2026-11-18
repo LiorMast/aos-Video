@@ -89,7 +89,7 @@ import com.archos.mediacenter.video.EntryActivity;
 import com.archos.mediacenter.video.R;
 import com.archos.mediacenter.video.UiChoiceDialog;
 import com.archos.mediacenter.video.autoscraper.AutoScraperActivity;
-import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.BrowserByVideoTags;
+import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.BrowserByVideoLibrary;
 import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.BrowserListOfSeasons;
 import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.CursorBrowserByVideo;
 import com.archos.mediacenter.video.browser.adapters.mappers.VideoCursorMapper;
@@ -105,6 +105,7 @@ import com.archos.mediacenter.video.utils.ExternalPlayerWithResultStarter;
 import com.archos.mediacenter.video.utils.MiscUtils;
 import com.archos.mediacenter.video.utils.PlayUtils;
 import com.archos.mediacenter.video.utils.ThemeManager;
+import com.archos.mediacenter.video.utils.VideoTagsDb;
 import com.archos.mediacenter.video.utils.TraktSigninDialogPreference;
 import com.archos.mediacenter.video.utils.VideoPreferencesActivity;
 import com.archos.mediacenter.video.utils.VideoPreferencesCommon;
@@ -148,9 +149,11 @@ public class MainActivity extends BrowserActivity implements ExternalPlayerWithR
     private static final int PERMISSION_REQUEST = 1;
     private static final int PLAY_ACTIVITY_REQUEST_CODE = 900;
     public static String LAUNCH_DIALOG = "LAUNCH_DIALOG";
-    // opens the Liked & categories page filtered on one category (from a category pill of the video details)
+    // opens the library of a video filtered on one of its categories (from a category pill of the video details)
     public static final String ACTION_SHOW_VIDEO_CATEGORY = "com.archos.mediacenter.video.SHOW_VIDEO_CATEGORY";
     public static final String EXTRA_VIDEO_CATEGORY_ID = "video_category_id";
+    // the video's path, as the media library writes it, to find its library
+    public static final String EXTRA_VIDEO_PATH = "video_path";
     private PermissionChecker mPermissionChecker;
 
     private SearchView mSearchView;
@@ -515,9 +518,12 @@ public class MainActivity extends BrowserActivity implements ExternalPlayerWithR
         }
         else if (ACTION_SHOW_VIDEO_CATEGORY.equals(intent.getAction())) {
             BrowserCategory category = (BrowserCategory) getSupportFragmentManager().findFragmentById(R.id.category);
-            if (category != null) {
+            VideoTagsDb.Library library = BrowserByVideoLibrary.libraryContaining(this, intent.getStringExtra(EXTRA_VIDEO_PATH));
+            if (library == null) {
+                Toast.makeText(this, R.string.video_tags_no_library_has_it, Toast.LENGTH_LONG).show();
+            } else if (category != null) {
                 category.clearCheckedItem(); // a category may have be selected previously
-                category.startContent(BrowserByVideoTags.forCategory(intent.getLongExtra(EXTRA_VIDEO_CATEGORY_ID, -1)));
+                category.startContent(BrowserByVideoLibrary.forLibrary(library.id, intent.getLongExtra(EXTRA_VIDEO_CATEGORY_ID, -1)));
             }
         }
         else if(LAUNCH_DIALOG.equals(intent.getAction())){

@@ -84,6 +84,7 @@ public class EpisodeListDetailedPresenter extends EpisodePresenter{
         setViewHolderVisibility(holder, View.VISIBLE);
         if (holder.info != null)
             holder.info.setText(MediaUtils.formatTime(tvShow.getDurationMs()));
+        showWatchCount(holder, tvShow);
         // detailLineOne is already set by EpisodePresenter with SXXEYY prefix, hide it to avoid duplication
         holder.detailLineOne.setVisibility(View.GONE);
         holder.detailLineTwo.setVisibility(View.GONE);

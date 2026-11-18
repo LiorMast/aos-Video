@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Shuffle action of the video lists: a tap shuffles, a long press opens the shuffle history (ShuffleMenuButton) -->
+<ImageButton xmlns:android="http://schemas.android.com/apk/res/android"
+    style="?attr/actionButtonStyle"
+    android:layout_width="wrap_content"
+    android:layout_height="match_parent"
+    android:contentDescription="@string/shuffle_videos"
+    android:src="@drawable/ic_menu_shuffle" />

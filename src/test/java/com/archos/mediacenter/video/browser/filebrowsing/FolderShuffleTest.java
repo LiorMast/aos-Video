@@ -89,6 +89,24 @@ public class FolderShuffleTest {
     }
 
     @Test
+    public void everyShuffleChangesTheOrderOfACopyGivenTheKeys() {
+        // the library pages order the videos in a copy of the shuffle (loader thread), then give the keys back
+        for (int n = 2; n <= 3; n++) {
+            List<String> keys = files(n);
+            FolderShuffle page = new FolderShuffle();
+            Random random = new Random(n);
+            List<String> before = shown(FolderShuffle.fromLongArray(page.toLongArray()), keys);
+            for (int press = 0; press < 200; press++) {
+                page.setKeys(keys);
+                page.shuffle(random, press);
+                List<String> after = shown(FolderShuffle.fromLongArray(page.toLongArray()), keys);
+                assertNotEquals("press " + press + " with " + n + " files", before, after);
+                before = after;
+            }
+        }
+    }
+
+    @Test
     public void aShuffleIsStableAcrossRebuildsAndSortOrders() {
         List<String> keys = files(30);
         FolderShuffle shuffle = shuffled(keys, new Random(2), 1);

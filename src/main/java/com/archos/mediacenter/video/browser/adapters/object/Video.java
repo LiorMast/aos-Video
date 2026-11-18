@@ -48,6 +48,8 @@ public class Video extends Base implements Serializable {
     private final String mGuessedAudioFormat;
     private final int mOccurencies;
     private final long mSize;
+    /** How many times the video was watched (see WatchCountTracker); 0 if never, or if the query did not ask for it */
+    private int mWatchCount;
 
     private boolean mHasSubs;
     String mFriendlyPath; // sometimes we will want a more beautiful uri (for example in upnp, with real server name)
@@ -158,6 +160,10 @@ public class Video extends Base implements Serializable {
     public int getResumeMs() { return mResumeMs; }
 
     public long getSize(){return mSize;}
+
+    public int getWatchCount() { return mWatchCount; }
+
+    public void setWatchCount(int watchCount) { mWatchCount = Math.max(0, watchCount); }
 
     public void setResumeMs(int resumeMs) { mResumeMs = resumeMs; }
     public void setRemoteResumeMs(int resumeMs) { mRemoteResume = resumeMs; }

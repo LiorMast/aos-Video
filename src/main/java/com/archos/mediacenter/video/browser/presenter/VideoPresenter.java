@@ -25,6 +25,7 @@ import android.widget.ProgressBar;
 import com.archos.filecorelibrary.FileUtils;
 import com.archos.mediacenter.utils.MediaUtils;
 import com.archos.mediacenter.utils.ThumbnailEngine;
+import com.archos.mediacenter.video.R;
 import com.archos.mediacenter.video.browser.adapters.AdapterDefaultValues;
 import com.archos.mediacenter.video.browser.adapters.object.Video;
 import com.archos.mediacenter.video.player.PlayerActivity;
@@ -135,6 +136,31 @@ public class VideoPresenter extends CommonPresenter{
         }
         return view;
     }
+    /**
+     * For the list rows: the number of times the video was watched, after its duration ("1:32:10 · 3×"),
+     * where there is one. Call it once the row's duration is set. The grid posters do not show it.
+     */
+    protected void showWatchCount(ViewHolder holder, Video video) {
+        if (holder.info == null) return;
+        int count = video.getWatchCount();
+        if (count <= 0) {
+            // a recycled row may still have the description of another video
+            holder.info.setContentDescription(null);
+            return;
+        }
+        String watched = mContext.getString(R.string.video_watch_count_short, count);
+        String spoken = mContext.getResources().getQuantityString(R.plurals.video_watch_count, count, count);
+        if (video.getDurationMs() > 0) {
+            String duration = MediaUtils.formatTime(video.getDurationMs());
+            holder.info.setText(duration + " · " + watched);
+            spoken = duration + ", " + spoken;
+        } else {
+            holder.info.setText(watched);
+        }
+        holder.info.setContentDescription(spoken);
+        holder.info.setVisibility(View.VISIBLE);
+    }
+
     public void setResume(boolean display, int max, int resumePosition, ProgressBar resume){
         if (display) {
             resume.setMax(max);

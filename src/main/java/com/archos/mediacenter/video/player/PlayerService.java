@@ -44,6 +44,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.widget.Toast;
 
 import androidx.annotation.Nullable;
@@ -203,8 +204,12 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
         private int lastKnownPositionMs = LAST_POSITION_UNKNOWN;
         private boolean completed;
         private boolean startPositionApplied;
+        // when this playback is worth a watch of the video; started over with the session, not by select()
+        // (which also runs when a continuing session is picked up again)
+        private final WatchCountTracker watchCount = new WatchCountTracker();
 
         private void reset(Uri newUri, String newLaunchGeneration) {
+            watchCount.reset();
             uri = newUri;
             launchGeneration = newLaunchGeneration;
             resumeCandidates.clear();
@@ -1228,6 +1233,7 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
                     mVideoInfo.lastTimePlayed = utcSeconds;
                     log.info("saveVideoStateIfReady: save bookmark at {} for videoId {}", mVideoInfo.lastTimePlayed, mVideoInfo.id);
                     mIndexHelper.writeVideoInfo(mVideoInfo, mNetworkBookmarksEnabled);
+                    countWatchIfDue(resumePosition);
                     // disable periodic trakt save this should be done with pauseTrakt() anyway
                     //stopTrakt(); //this writes mVideoInfo.traktResume
                     // BootupRecommendationService is for before Android O otherwise TV channels are used
@@ -1240,6 +1246,22 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
                             ChannelManager.refreshChannels(this);
                 }
             }
+        }
+    }
+
+    /**
+     * Adds a watch to the video's watch count once this playback is worth one (see WatchCountTracker),
+     * and only once. Called whenever the video state is saved, so it follows the playback to its stop.
+     * Only a video that is in the library has a count; one that is not yet is counted once it is.
+     * @param positionMs where the playback is, or LAST_POSITION_END
+     */
+    private void countWatchIfDue(int positionMs) {
+        if (mVideoInfo == null || mVideoInfo.id == -1 || mIndexHelper == null || PrivateMode.isActive()) return;
+        if (mPlaybackSession.watchCount.shouldCount(mVideoInfo.duration, positionMs,
+                mPlaybackSession.completed, SystemClock.elapsedRealtime())) {
+            mPlaybackSession.watchCount.markCounted();
+            mIndexHelper.incrementWatchCount(mVideoInfo.id);
+            if (log.isDebugEnabled()) log.debug("countWatchIfDue: counted a watch of video {}", mVideoInfo.id);
         }
     }
 
@@ -1974,6 +1996,8 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
             updateNowPlayingState();
         }
         mPlaybackSession.completed = true;
+        // nothing plays after the end: the time until the player is stopped must not count as played
+        mPlaybackSession.watchCount.onPaused(SystemClock.elapsedRealtime());
         if (mNextUri != null) {
             if (log.isDebugEnabled()) log.debug("onCompletion: we have a new video {}", mNextUri);
             stopAndSaveVideoState();
@@ -2000,6 +2024,8 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
             mArrivedViaBingeTransition = true;
         } else {
             if (log.isDebugEnabled()) log.debug("onCompletion: we have no new video after {} mVideoInfo.id {}", mVideoId, mVideoInfo.id);
+            // the frontends do not all save the state when the video ends (the floating player does not)
+            countWatchIfDue(LAST_POSITION_END);
             if(mPlayerFrontend!=null) {
                 mPlayerFrontend.onEnd();
             }
@@ -2052,6 +2078,7 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
     public void onPlay(int state) {
         if (log.isDebugEnabled()) log.debug("onPlay");
         mPlayerState = PlayerState.PLAYING;
+        mPlaybackSession.watchCount.onPlaying(SystemClock.elapsedRealtime());
         mPlayOnResume = true;
         if (state == PlayerController.STATE_NORMAL) {
             if (log.isDebugEnabled()) log.debug("onPlay: PlayerController.STATE_NORMAL -> startTrakt()");
@@ -2071,6 +2098,7 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
     public void onPause(int state) {
         if (log.isDebugEnabled()) log.debug("onPause");
         mPlayerState = PlayerState.PAUSED;
+        mPlaybackSession.watchCount.onPaused(SystemClock.elapsedRealtime());
         if (mPlayer != null && mPlayer.isPauseRequested()) mPlayOnResume = false;
         // pauseTrakt() must run before saveVideoStateIfReady() so that it sets
         // mVideoInfo.traktResume = -progress synchronously before the async DB write captures it

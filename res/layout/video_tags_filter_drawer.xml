@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The filter drawer of the library and folder pages (VideoTagsFilterDrawer), at their right: liked only,
+     the videos in no category, the categories as pills with a search field and the recent ones first,
+     then clearing the filter and the Category settings screen. The drawer sets its width and gravity. -->
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="320dp"
+    android:layout_height="match_parent"
+    android:background="@color/leanback_background"
+    android:clickable="true"
+    android:focusable="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="@dimen/video_info_margin_simple">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingBottom="@dimen/video_info_margin_half"
+            android:text="@string/video_tags_filter"
+            android:textAppearance="?android:attr/textAppearanceMedium"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/filter_liked_only"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/video_tags_liked_only" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/filter_uncategorized"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/video_tags_uncategorized" />
+
+        <!-- shown instead of the search and the pills when there is no category -->
+        <TextView
+            android:id="@+id/filter_no_categories"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/video_info_margin_half"
+            android:text="@string/video_tags_no_categories"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:visibility="gone" />
+
+        <EditText
+            android:id="@+id/filter_search"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:drawableStart="@drawable/android29_ic_menu_search_mtrl_alpha"
+            android:drawablePadding="@dimen/video_info_margin_half"
+            android:hint="@string/video_tags_search_hint"
+            android:imeOptions="actionSearch|flagNoExtractUi"
+            android:importantForAutofill="no"
+            android:inputType="text|textNoSuggestions"
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/filter_no_match"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/video_info_margin_half"
+            android:text="@string/video_tags_no_match"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:visibility="gone" />
+
+        <!-- the categories applied most recently -->
+        <TextView
+            android:id="@+id/filter_recent_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/video_info_margin_half"
+            android:text="@string/video_tags_recent"
+            android:textAppearance="?android:attr/textAppearanceSmall"
+            android:visibility="gone" />
+
+        <!-- Chip requires a MaterialComponents theme; the app themes are AppCompat -->
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/filter_recent_chips"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/video_info_margin_quarter"
+            android:theme="@style/Theme.MaterialComponents.Bridge"
+            android:visibility="gone"
+            app:chipSpacingHorizontal="@dimen/video_info_margin_quarter" />
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/filter_chips"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/video_info_margin_half"
+            android:theme="@style/Theme.MaterialComponents.Bridge"
+            app:chipSpacingHorizontal="@dimen/video_info_margin_quarter" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:orientation="horizontal"
+            android:paddingTop="@dimen/video_info_margin_half">
+
+            <Button
+                android:id="@+id/filter_clear"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/video_tags_clear" />
+
+            <Button
+                android:id="@+id/filter_settings"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/video_tags_settings" />
+        </LinearLayout>
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

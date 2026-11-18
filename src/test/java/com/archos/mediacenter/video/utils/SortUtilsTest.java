@@ -134,4 +134,32 @@ public class SortUtilsTest {
         resolved = SortUtils.resolveSortOrder(context, SortUtils.SortScope.VIDEO_VIEW, compoundSearchSort);
         assertEquals(compoundSearchSort, resolved);
     }
+
+    @Test
+    public void testWatchCountSortPutsTheNeverWatchedOnTheCorrectEnd() {
+        assertEquals("IFNULL(Archos_watchCount, 0) DESC", SortOrder.WATCH_COUNT.get(true));
+        assertEquals("IFNULL(Archos_watchCount, 0) ASC", SortOrder.WATCH_COUNT.get(false));
+    }
+
+    @Test
+    public void testResolveSortOrderWatchCountOnlyRewritesTheNameTieBreak() {
+        // what the sort menus build: the videos with the same count by name
+        String raw = SortOrder.WATCH_COUNT.get(true) + ", name COLLATE LOCALIZED";
+
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putBoolean(VideoPreferencesCommon.KEY_SORT_IGNORE_ARTICLES, true)
+                .commit();
+        assertEquals("IFNULL(Archos_watchCount, 0) DESC, COALESCE(NULLIF("
+                        + VideoStore.Video.VideoColumns.SCRAPER_SORT_NAME + ", ''), name) COLLATE LOCALIZED",
+                SortUtils.resolveSortOrder(context, SortUtils.SortScope.VIDEO_VIEW, raw));
+        assertEquals("IFNULL(Archos_watchCount, 0) DESC, " + VideoStore.Video.VideoColumns.SCRAPER_M_SORT_NAME
+                        + " COLLATE LOCALIZED",
+                SortUtils.resolveSortOrder(context, SortUtils.SortScope.MOVIE, raw));
+
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putBoolean(VideoPreferencesCommon.KEY_SORT_IGNORE_ARTICLES, false)
+                .commit();
+        assertEquals(raw, SortUtils.resolveSortOrder(context, SortUtils.SortScope.VIDEO_VIEW, raw));
+        assertEquals(raw, SortUtils.resolveSortOrder(context, SortUtils.SortScope.MOVIE, raw));
+    }
 }

@@ -97,6 +97,24 @@
             <action android:name="org.courville.supernova.AdditionalService" />
         </intent>
 	<package android:name="org.courville.supernova" />
+
+        <!-- the apps a category can open its videos with (CategoryPlayers.installedApps) -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="file" android:mimeType="video/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="video/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="http" android:mimeType="video/*" />
+        </intent>
     </queries>
 
     <application
@@ -1101,6 +1119,11 @@
             android:name=".utils.VideoCategoriesActivity"
             android:excludeFromRecents="true"
             android:label="@string/video_tags_settings"
+            android:theme="@style/ArchosThemeBlue" />
+        <activity
+            android:name=".utils.VideoLibraryActivity"
+            android:excludeFromRecents="true"
+            android:label="@string/video_library_edit"
             android:theme="@style/ArchosThemeBlue" />
         <activity
             android:name=".utils.VideoPreferencesActivity"

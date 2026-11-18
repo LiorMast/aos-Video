@@ -76,6 +76,12 @@
 					android:layout_marginStart="10dip"/>
 			</LinearLayout>
 
+			<!-- how many times the video was watched; hidden for a video that is not in the library -->
+			<TextView
+				android:id="@+id/watch_count"
+				style="@style/VideoInfoFileInfo"
+				android:paddingTop="@dimen/video_info_margin_half"/>
+
 			<!-- Progress Spinner VideoMetaData -->
 			<include
 				layout="@layout/audio_video_info_processing"

@@ -32,6 +32,12 @@ public enum SortOrder {
         "0",
         "2147483647"
         ),
+    // the count is 0 for a video never watched, never null, so both ends use 0
+    WATCH_COUNT(
+        VideoColumns.ARCHOS_WATCH_COUNT,
+        "0",
+        "0"
+        ),
         ;
 
     private final String mAsc;

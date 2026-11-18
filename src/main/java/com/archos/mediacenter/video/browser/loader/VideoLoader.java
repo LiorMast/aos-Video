@@ -139,6 +139,7 @@ public abstract class VideoLoader extends CursorLoader implements CompatAndSDKCu
             VideoStore.Video.VideoColumns.BOOKMARK,
             VideoStore.Video.VideoColumns.ARCHOS_BOOKMARK,
             VideoStore.Video.VideoColumns.ARCHOS_LAST_TIME_PLAYED,
+            VideoStore.Video.VideoColumns.ARCHOS_WATCH_COUNT,
             COVER,
             VideoStore.Video.VideoColumns.DURATION,
             VideoStore.Video.VideoColumns.SIZE,
