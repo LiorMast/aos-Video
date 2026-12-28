@@ -93,6 +93,19 @@
                 android:paddingBottom="@dimen/video_info_action_button_padding_vertical"
                 android:text="@string/video_tags_edit_categories"
                 android:visibility="gone" />
+            <Button
+                android:id="@+id/recommended"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/transparent_ripple"
+                android:drawableStart="@drawable/button_icon_recommended"
+                android:gravity="center"
+                android:paddingStart="20dip"
+                android:paddingTop="@dimen/video_info_action_button_padding_vertical"
+                android:paddingEnd="15dip"
+                android:paddingBottom="@dimen/video_info_action_button_padding_vertical"
+                android:text="@string/recommended_videos"
+                android:visibility="gone" />
         </LinearLayout>
     </androidx.cardview.widget.CardView>
 

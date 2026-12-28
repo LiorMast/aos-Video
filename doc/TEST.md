@@ -208,6 +208,16 @@ Robolectric, with a plain `Application` instead of `CustomApplication`, which ha
 
 On a device: a lock that starts during a video stops it, full screen, in picture-in-picture and in the floating player, and the position is kept; a video opened from another app shows the lock screen; the taps are still there after a force stop.
 
+### 18. Recommended Videos (`recommendations/*Test`)
+
+- `RecommendationIndexTest` (plain JUnit): the order of the recommended videos. A rare category counts more than a common one; names match without categories, in any form of a word, whatever its number, extension or encoding; a weight of 0 leaves its part out, and all at 0 recommend nothing; the watching habits order videos that are alike but bring no other; unwatched videos come before better watched ones; equal matches keep their order, another one for each video; a video is never recommended for itself; the categories used are the ones the video has now.
+- `VideoGroupsTest` (plain JUnit): the k-means behind the habits. A group never mixes subjects, the same videos stay together and always give the same groups, a video without categories nor words is in none.
+- `RecommendationsTest` (Robolectric, on the real schemas of `media.db` and `video_tags_db`): hidden videos take no place, a new category of the video itself counts at once and a video or tag added once the index is updated (`update`, after each list), a video watched in any way (last played, watch count, marked as seen) comes last, the settings and their defaults; the index is not made before the main thread is idle, and a row asked again for its video goes on with the list on its way.
+- `RecommendedVideosRowTest` (Robolectric): a swipe on the row never turns the details page to the next video, at either end.
+- `VideoTagsDbTest` also covers what it reads: `getCategoryIds` over several parts, `getTagsState`.
+
+On a device: the row under the categories scrolls sideways without turning to the next video, and stays where it was on the way back from one of its videos; the "Similar videos" button opens the page with the same videos first; a change of category or of a slider changes both; 0 videos hides the row, not the button; neither is there when the page is opened from the player.
+
 ## CLI Track Selection Extraction Tool
 
 A standalone CLI script is provided to inspect video files using `ffprobe` and `jq`, evaluate Nova's selection rules, and optionally append the generated test case to `track_selection_tests.csv`.

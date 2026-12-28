@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings of the recommended videos, read by Recommendations -->
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <SeekBarPreference
+        android:defaultValue="@integer/recommended_row_length_default"
+        android:key="recommended_row_length"
+        android:max="50"
+        android:summary="@string/recommended_row_length_summary"
+        android:title="@string/recommended_row_length"
+        app:iconSpaceReserved="false"
+        app:showSeekBarValue="true" />
+    <PreferenceCategory
+        android:summary="@string/recommended_weights_summary"
+        android:title="@string/recommended_weights"
+        app:iconSpaceReserved="false">
+        <SeekBarPreference
+            android:defaultValue="@integer/recommended_weight_categories_default"
+            android:key="recommended_weight_categories"
+            android:max="100"
+            android:summary="@string/recommended_weight_categories_summary"
+            android:title="@string/video_tags_categories"
+            app:iconSpaceReserved="false"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:defaultValue="@integer/recommended_weight_names_default"
+            android:key="recommended_weight_names"
+            android:max="100"
+            android:summary="@string/recommended_weight_names_summary"
+            android:title="@string/recommended_weight_names"
+            app:iconSpaceReserved="false"
+            app:showSeekBarValue="true" />
+        <SeekBarPreference
+            android:defaultValue="@integer/recommended_weight_habits_default"
+            android:key="recommended_weight_habits"
+            android:max="100"
+            android:summary="@string/recommended_weight_habits_summary"
+            android:title="@string/recommended_weight_habits"
+            app:iconSpaceReserved="false"
+            app:showSeekBarValue="true" />
+    </PreferenceCategory>
+</PreferenceScreen>

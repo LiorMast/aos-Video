@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Details page: the recommended videos in a row (RecommendedVideosCard) -->
+<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    app:cardCornerRadius="@dimen/video_info_cardview_corner"
+    app:cardElevation="@dimen/video_info_cardview_elevation">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <TextView
+            style="@style/VideoInfoFileInfo.CardViewTitle"
+            android:text="@string/recommended_videos" />
+
+        <com.archos.mediacenter.video.recommendations.RecommendedVideosRow
+            android:id="@+id/recommended_videos"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:paddingStart="@dimen/recommended_item_padding"
+            android:paddingEnd="@dimen/recommended_item_padding" />
+    </LinearLayout>
+</androidx.cardview.widget.CardView>

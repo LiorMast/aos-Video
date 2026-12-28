@@ -994,6 +994,25 @@
     <!-- Library edit screen: what deleting a library does -->
     <string name="video_library_delete_message">The library goes. The videos and their folders stay where they are.</string>
 
+    <!-- Video details: title of the card with videos like this one, button opening a page with more of them, and title of that page. Preferences: opens their settings, also their title -->
+    <string name="recommended_videos">Similar videos</string>
+    <!-- Page of the similar videos: shown when no video of the library is like this one -->
+    <string name="recommended_none">No video in the library is like this one yet. Giving it a category helps to find some.</string>
+    <!-- Page of the similar videos: shown when the three sliders of their settings are at 0 -->
+    <string name="recommended_no_weight">Categories, file names and watching habits are all at 0. Raise one of them in Preferences, Similar videos.</string>
+    <string name="recommended_videos_summary">How many a video shows, and what they are chosen on</string>
+    <!-- Settings of the similar videos: slider, how many are in the row of the video details -->
+    <string name="recommended_row_length">Videos in the row</string>
+    <string name="recommended_row_length_summary">How many the page of a video shows. 0 hides the row; the button to all of them stays.</string>
+    <!-- Settings of the similar videos: title above the three sliders below -->
+    <string name="recommended_weights">What counts</string>
+    <string name="recommended_weights_summary">The higher one is next to the others, the more it decides. 0 leaves it out.</string>
+    <string name="recommended_weight_categories_summary">Videos in the same categories, rare ones counting more</string>
+    <string name="recommended_weight_names">File names</string>
+    <string name="recommended_weight_names_summary">Videos with the same uncommon words in their names</string>
+    <string name="recommended_weight_habits">Watching habits</string>
+    <string name="recommended_weight_habits_summary">Among them, the kinds of videos you watch and like the most</string>
+
     <!-- Preferences: opens the settings of the lock that closes the app on a schedule or for a while; also their title -->
     <string name="app_lock">App lock</string>
     <string name="app_lock_summary">Lock Nova on a schedule or for a while. Unlocking it early takes many taps.</string>

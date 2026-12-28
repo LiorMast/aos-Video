@@ -77,6 +77,7 @@ import com.archos.mediacenter.video.leanback.settings.VideoSettingsLicencesActiv
 import com.archos.mediacenter.video.leanback.settings.VideoSettingsMoreLeanbackActivity;
 import com.archos.mediacenter.video.leanback.tvshow.AllTvshowsGridFragment;
 import com.archos.mediacenter.video.leanback.tvshow.TvshowsSortOrderEntry;
+import com.archos.mediacenter.video.recommendations.RecommendationSettingsActivity;
 import com.archos.mediacenter.video.tvshow.AnimeShowSortOrderEntries;
 import com.archos.mediacenter.video.tvshow.TvshowSortOrderEntries;
 import com.archos.mediacenter.video.utils.credentialsmanager.CredentialsManagerPreferenceActivity;
@@ -1264,6 +1265,7 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
         PreferenceCategory userInterfaceCategory = (PreferenceCategory)findPreference("category_user_interface");
         if (userInterfaceCategory!=null) {
             Preference appLockPref = findPreference("app_lock");
+            Preference recommendedPref = findPreference("recommended_videos");
             // Leanback device case: keep category but remove phone-specific UI preferences
             if (getActivity().getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
                 // Remove phone-specific preferences on leanback devices
@@ -1298,6 +1300,7 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
                 }
 
                 if (appLockPref != null) userInterfaceCategory.removePreference(appLockPref);
+                if (recommendedPref != null) userInterfaceCategory.removePreference(recommendedPref);
                 Preference uiZoomPref = findPreference("ui_zoom");
                 if (uiZoomPref != null) userInterfaceCategory.removePreference(uiZoomPref);
                 Preference displayResumeBoxPref = findPreference("display_resume_box");
@@ -1311,6 +1314,11 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
                 if (appLockPref != null)
                     appLockPref.setOnPreferenceClickListener(preference -> {
                         getActivity().startActivity(new Intent(getActivity(), AppLockSettingsActivity.class));
+                        return true;
+                    });
+                if (recommendedPref != null)
+                    recommendedPref.setOnPreferenceClickListener(preference -> {
+                        getActivity().startActivity(new Intent(getActivity(), RecommendationSettingsActivity.class));
                         return true;
                     });
                 Preference uimodePref = findPreference("uimode");

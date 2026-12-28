@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Recommended videos of a video: the settings before they are changed, and the size of the videos -->
+<resources>
+    <integer name="recommended_row_length_default">12</integer>
+    <integer name="recommended_weight_categories_default">45</integer>
+    <integer name="recommended_weight_names_default">30</integer>
+    <integer name="recommended_weight_habits_default">25</integer>
+
+    <dimen name="recommended_item_padding">4dip</dimen>
+    <dimen name="recommended_row_item_width">240dip</dimen>
+    <dimen name="recommended_row_image_height">130dip</dimen>
+    <!-- at least: the columns of the page share the width -->
+    <dimen name="recommended_page_item_width">260dip</dimen>
+</resources>

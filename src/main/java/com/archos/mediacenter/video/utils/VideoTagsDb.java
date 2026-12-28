@@ -74,6 +74,9 @@ public enum VideoTagsDb {
     // SQLite of old Android releases accepts 999 arguments at most
     static final int PATHS_PER_QUERY = 500;
 
+    // the tags read at a time by getCategoryIds, which lets others use the database in between
+    static final int TAGS_PER_READ = 2000;
+
     public static final class Category {
         public final long id;
         public final String name;
@@ -203,6 +206,43 @@ public enum VideoTagsDb {
         return categories(db(context).rawQuery(
                 "SELECT c._id, c.name FROM " + CATEGORIES + " c JOIN " + VIDEO_CATEGORIES + " vc ON vc.category_id = c._id"
                         + VIDEO_COUNTS + " WHERE vc.path = ?" + MOST_VIDEOS_FIRST, new String[]{path}));
+    }
+
+    /**
+     * Reads the tags a part at a time, so that the main thread doesn't wait for all of them. Not on the
+     * main thread.
+     * @return the ids of the categories of every video that has one, by path
+     */
+    public Map<String, List<Long>> getCategoryIds(Context context) {
+        Map<String, List<Long>> categories = new HashMap<>();
+        long last = 0;
+        while (last >= 0) last = readCategoryIds(context, last, categories);
+        return categories;
+    }
+
+    /** @return the row id of the last tag read, or -1 if there are no more after it */
+    private synchronized long readCategoryIds(Context context, long after, Map<String, List<Long>> categories) {
+        try (Cursor c = db(context).rawQuery("SELECT rowid, path, category_id FROM " + VIDEO_CATEGORIES
+                + " WHERE rowid > " + after + " ORDER BY rowid LIMIT " + TAGS_PER_READ, null)) {
+            while (c.moveToNext()) {
+                after = c.getLong(0);
+                categories.computeIfAbsent(c.getString(1), path -> new ArrayList<>()).add(c.getLong(2));
+            }
+            return c.getCount() < TAGS_PER_READ ? -1 : after;
+        }
+    }
+
+    /** @return how many tags the videos have, i.e. the categories of each one */
+    public synchronized int countTags(Context context) {
+        return (int) DatabaseUtils.queryNumEntries(db(context), VIDEO_CATEGORIES);
+    }
+
+    /** @return a text that changes when a video gets a category or loses one */
+    public synchronized String getTagsState(Context context) {
+        try (Cursor c = db(context).rawQuery("SELECT COUNT(*), MAX(rowid), SUM(category_id) FROM " + VIDEO_CATEGORIES, null)) {
+            c.moveToFirst();
+            return c.getLong(0) + " " + c.getLong(1) + " " + c.getLong(2);
+        }
     }
 
     /**

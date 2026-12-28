@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A recommended video: its picture and its name. RecommendedVideosAdapter sets the sizes -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?android:attr/selectableItemBackground"
+    android:focusable="true"
+    android:orientation="vertical"
+    android:padding="@dimen/recommended_item_padding">
+
+    <ImageView
+        android:id="@+id/image"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/recommended_row_image_height"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/recommended_item_padding"
+        android:ellipsize="end"
+        android:lines="2"
+        android:textColor="@color/white_text"
+        android:textSize="@dimen/video_info_small_text" />
+</LinearLayout>

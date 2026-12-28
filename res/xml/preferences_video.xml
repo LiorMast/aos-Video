@@ -291,6 +291,12 @@
             app:iconSpaceReserved="false"/>
 
         <Preference
+            android:key="recommended_videos"
+            android:summary="@string/recommended_videos_summary"
+            android:title="@string/recommended_videos"
+            app:iconSpaceReserved="false"/>
+
+        <Preference
             android:key="app_lock"
             android:summary="@string/app_lock_summary"
             android:title="@string/app_lock"

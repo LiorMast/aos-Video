@@ -1131,6 +1131,17 @@
             android:label="@string/video_library_edit"
             android:theme="@style/ArchosThemeBlue" />
         <activity
+            android:name=".recommendations.RecommendedVideosActivity"
+            android:exported="false"
+            android:label="@string/recommended_videos"
+            android:theme="@style/ArchosThemeBlue" />
+        <activity
+            android:name=".recommendations.RecommendationSettingsActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/recommended_videos"
+            android:theme="@style/ArchosThemeBlue" />
+        <activity
             android:name=".applock.AppLockActivity"
             android:exported="false"
             android:label="@string/app_lock"

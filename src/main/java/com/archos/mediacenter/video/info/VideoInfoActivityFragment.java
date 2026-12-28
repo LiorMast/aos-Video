@@ -107,6 +107,8 @@ import com.archos.mediacenter.video.picasso.ThumbnailRequestHandler;
 import com.archos.mediacenter.video.player.Player;
 import com.archos.mediacenter.video.player.PlayerService;
 import com.archos.mediacenter.video.player.PrivateMode;
+import com.archos.mediacenter.video.recommendations.RecommendedVideosActivity;
+import com.archos.mediacenter.video.recommendations.RecommendedVideosCard;
 import com.archos.mediacenter.video.utils.DbUtils;
 import com.archos.mediacenter.video.utils.DelayedBackgroundLoader;
 import com.archos.mediacenter.video.utils.CodecDiscovery;
@@ -333,6 +335,8 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
     private ChipGroup mCategoryChips;
     private TextView mCategoriesHint;
     private EditCategoriesDialog mCategoriesDialog;
+    private Button mRecommendedButton;
+    private RecommendedVideosCard mRecommendedCard;
     private ImageView mPosterImageView;
 
     /** The next episode, if there is one. */
@@ -509,6 +513,9 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         mEditCategoriesButton = (Button) mRoot.findViewById(R.id.edit_categories);
         mLikeButton.setOnClickListener(this);
         mEditCategoriesButton.setOnClickListener(this);
+        mRecommendedButton = (Button) mRoot.findViewById(R.id.recommended);
+        mRecommendedButton.setOnClickListener(this);
+        mRecommendedCard = new RecommendedVideosCard(requireActivity(), mRoot.findViewById(R.id.recommended_container));
         mCategoriesContainer = (CardView) mRoot.findViewById(R.id.categories_container);
         mCategoryChips = (ChipGroup) mRoot.findViewById(R.id.category_chips);
         mCategoriesHint = (TextView) mRoot.findViewById(R.id.categories_hint);
@@ -890,6 +897,7 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         mScraperPlotContainer.setCardBackgroundColor(mColor);
         mActionButtonsContainer.setCardBackgroundColor(mColor);
         mCategoriesContainer.setCardBackgroundColor(mColor);
+        mRecommendedCard.setColor(mColor);
         tintCategoryChips();
         if(mNavActionButtonsContainer!=null)
             mNavActionButtonsContainer.setCardBackgroundColor(mColor);
@@ -1042,6 +1050,7 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         if (!inLibrary) {
             mCategoriesHint.setVisibility(View.VISIBLE);
             mCategoriesContainer.setVisibility(View.VISIBLE);
+            updateRecommendations();
             return;
         }
         mCategoriesHint.setVisibility(View.GONE);
@@ -1065,6 +1074,14 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         mCategoriesContainer.setVisibility(categories.isEmpty() ? View.GONE : View.VISIBLE);
         // the players of the categories changed with them; the buttons start from their own texts
         updateActionButtons();
+        updateRecommendations();
+    }
+
+    // for the page on screen only, not the ones ready beside it: it comes here again once it is
+    private void updateRecommendations() {
+        boolean offered = mCurrentVideo.isIndexed() && !mIsLaunchFromPlayer;
+        mRecommendedButton.setVisibility(offered ? View.VISIBLE : View.GONE);
+        if (isResumed()) mRecommendedCard.show(offered ? mCurrentVideo : null);
     }
 
     private void tintCategoryChips() {
@@ -1385,6 +1402,10 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         }
         if (view == mEditCategoriesButton) {
             showEditCategories();
+            return;
+        }
+        if (view == mRecommendedButton) {
+            RecommendedVideosActivity.start(requireActivity(), mCurrentVideo);
             return;
         }
         // a button added for another player does what the one it repeats does
@@ -2500,6 +2521,7 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         if (mVideoInfoTask != null) mVideoInfoTask.cancel();
         if (mSubtitleFilesListerTask != null) mSubtitleFilesListerTask.cancel();
         if (mFullScraperTagsTask != null) mFullScraperTagsTask.cancel();
+        if (mRecommendedCard != null) mRecommendedCard.cancel();
 
         // Invalidate subtitle cache when exiting to ensure fresh enumeration on next browse
         if (mCurrentVideo != null) {

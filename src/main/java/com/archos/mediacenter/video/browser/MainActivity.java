@@ -99,6 +99,7 @@ import com.archos.mediacenter.video.browser.filebrowsing.BrowserByVideoFolder;
 import com.archos.mediacenter.video.info.SingleVideoLoader;
 import com.archos.mediacenter.video.player.PlayerActivity;
 import com.archos.mediacenter.video.player.PrivateMode;
+import com.archos.mediacenter.video.recommendations.Recommendations;
 import com.archos.mediacenter.video.utils.ActiveOperationMonitor;
 import com.archos.mediacenter.video.utils.ExternalPlayerResultListener;
 import com.archos.mediacenter.video.utils.ExternalPlayerWithResultStarter;
@@ -407,6 +408,8 @@ public class MainActivity extends BrowserActivity implements ExternalPlayerWithR
 
         mNewVideosActionProvider = new NewVideosActionProvider(this);
         LoaderManager.getInstance(this).initLoader(0, null, mNewVideosActionProvider);
+
+        Recommendations.prepare(this);
 
         // Register a content observer which will be used to update the global
         // resume view

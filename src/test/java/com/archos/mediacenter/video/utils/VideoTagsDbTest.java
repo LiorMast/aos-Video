@@ -28,6 +28,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
@@ -994,5 +995,34 @@ public class VideoTagsDbTest {
         for (int i = 0; i < 1201; i++) many.add("smb://nas/many/" + i + ".mkv");
         mDb.addToCategory(mContext, many, "Many");
         assertEquals(Integer.valueOf(1201), mDb.getVideoCounts(mContext, many).get(id("Many")));
+    }
+
+    @Test
+    public void theCategoriesOfEveryVideoAreReadWhateverTheirNumber() {
+        List<String> many = new ArrayList<>();
+        for (int i = 0; i < VideoTagsDb.TAGS_PER_READ + 10; i++) many.add("smb://nas/many/" + i + ".mkv");
+        mDb.addToCategory(mContext, many, "Many");
+        mDb.addToCategory(mContext, many.get(0), "Git");
+        Map<String, List<Long>> categories = mDb.getCategoryIds(mContext);
+        assertEquals(new HashSet<>(many), categories.keySet());
+        assertEquals(new HashSet<>(Arrays.asList(id("Many"), id("Git"))), new HashSet<>(categories.get(many.get(0))));
+        assertEquals(Collections.singletonList(id("Many")), categories.get(many.get(many.size() - 1)));
+    }
+
+    @Test
+    public void theStateOfTheTagsChangesWithThem() {
+        String none = mDb.getTagsState(mContext);
+        mDb.addToCategory(mContext, A, "Git");
+        mDb.addToCategory(mContext, B, "Code");
+        String two = mDb.getTagsState(mContext);
+        assertFalse(none.equals(two));
+        assertEquals("nothing changed", two, mDb.getTagsState(mContext));
+        mDb.addToCategory(mContext, A, "Code");
+        String three = mDb.getTagsState(mContext);
+        assertFalse(two.equals(three));
+        // as many tags as before, but another one
+        mDb.removeFromCategory(mContext, A, id("Code"));
+        mDb.addToCategory(mContext, A, "Java");
+        assertFalse(three.equals(mDb.getTagsState(mContext)));
     }
 }
