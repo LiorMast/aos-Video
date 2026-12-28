@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Suggested categories page: a video in the row of its group -->
+    <dimen name="suggestion_item_width">168dip</dimen>
+    <dimen name="suggestion_image_height">90dip</dimen>
+</resources>

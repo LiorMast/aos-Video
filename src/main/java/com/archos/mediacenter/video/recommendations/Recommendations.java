@@ -16,8 +16,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.SystemClock;
 import android.text.TextUtils;
 
@@ -39,9 +37,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -71,9 +66,7 @@ public final class Recommendations {
             + VideoStore.Video.VideoColumns.ARCHOS_WATCH_COUNT + " > 0 OR "
             + VideoStore.Video.VideoColumns.ARCHOS_TRAKT_SEEN + " > 0";
 
-    // everything is worked out on this thread, one thing after the other
-    private static final ExecutorService sWorker = Executors.newSingleThreadExecutor();
-    private static final Handler sMainThread = new Handler(Looper.getMainLooper());
+    private static final Worker sWorker = new Worker(Thread.NORM_PRIORITY);
 
     private static RecommendationIndex sIndex;
     private static String sIndexState;
@@ -108,10 +101,7 @@ public final class Recommendations {
     public static void prepare(Context context) {
         if (getRowLength(context) == 0 || getWeights(context).areZero()) return;
         Context appContext = context.getApplicationContext();
-        Looper.myQueue().addIdleHandler(() -> {
-            sWorker.execute(() -> update(appContext));
-            return false;
-        });
+        sWorker.executeWhenIdle(() -> update(appContext));
     }
 
     /**
@@ -121,26 +111,10 @@ public final class Recommendations {
      */
     public static Runnable load(Context context, Video video, int limit, Consumer<List<Video>> done) {
         Context appContext = context.getApplicationContext();
-        AtomicBoolean cancelled = new AtomicBoolean();
-        sWorker.execute(() -> {
-            if (cancelled.get()) return;
-            List<Video> videos = Collections.emptyList();
-            try {
-                videos = forVideo(appContext, video.getId(), video.getFilePath(), limit);
-            } catch (RuntimeException e) {
-                // e.g. a database closed under it by the import of a library: no recommendation this time
-                log.warn("load: no recommendation", e);
-            }
-            answer(cancelled, done, videos);
-            update(appContext);
-        });
-        return () -> cancelled.set(true);
-    }
-
-    private static void answer(AtomicBoolean cancelled, Consumer<List<Video>> done, List<Video> videos) {
-        sMainThread.post(() -> {
-            if (!cancelled.get()) done.accept(videos);
-        });
+        Runnable cancel = sWorker.load(() -> forVideo(appContext, video.getId(), video.getFilePath(), limit),
+                Collections.emptyList(), done);
+        sWorker.execute(() -> update(appContext));
+        return cancel;
     }
 
     /** @return at most limit videos, the first ones to show first */
@@ -224,7 +198,7 @@ public final class Recommendations {
     }
 
     /** @return the videos with these ids that are there and not hidden, in the order of the ids */
-    private static List<Video> readVideos(Context context, List<Long> ids) {
+    static List<Video> readVideos(Context context, List<Long> ids) {
         if (ids.isEmpty()) return Collections.emptyList();
         Map<Long, Video> byId = new HashMap<>();
         String selection = VideoStore.Video.VideoColumns._ID + " IN (" + TextUtils.join(",", ids) + ")";

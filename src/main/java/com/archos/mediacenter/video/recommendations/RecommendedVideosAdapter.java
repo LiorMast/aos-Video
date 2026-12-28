@@ -33,7 +33,7 @@ import java.util.Collections;
 import java.util.List;
 
 /** Videos as a picture with their name under it; a tap opens the details page of the video. */
-final class RecommendedVideosAdapter extends RecyclerView.Adapter<RecommendedVideosAdapter.Holder> {
+class RecommendedVideosAdapter extends RecyclerView.Adapter<RecommendedVideosAdapter.Holder> {
 
     static final class Holder extends RecyclerView.ViewHolder {
         final ImageView image;
@@ -65,6 +65,14 @@ final class RecommendedVideosAdapter extends RecyclerView.Adapter<RecommendedVid
         notifyDataSetChanged();
     }
 
+    Video get(int position) {
+        return mVideos.get(position);
+    }
+
+    void open(Video video) {
+        VideoInfoActivity.startInstance(mActivity, video, video.getFileUri(), video.getId());
+    }
+
     @Override
     public int getItemCount() {
         return mVideos.size();
@@ -91,7 +99,6 @@ final class RecommendedVideosAdapter extends RecyclerView.Adapter<RecommendedVid
                 .placeholder(R.drawable.recommended_video_placeholder)
                 .error(R.drawable.recommended_video_placeholder)
                 .into(holder.image);
-        holder.itemView.setOnClickListener(v ->
-                VideoInfoActivity.startInstance(mActivity, video, video.getFileUri(), video.getId()));
+        holder.itemView.setOnClickListener(v -> open(video));
     }
 }

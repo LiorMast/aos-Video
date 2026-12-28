@@ -92,11 +92,17 @@ final class FeatureTable<K> {
     /** @return how alike each video is to that vector, from 0 to 1 */
     float[] similarities(SparseVector vector) {
         float[] similarities = new float[mVectors.size()];
+        addSimilarities(vector, 1, similarities);
+        return similarities;
+    }
+
+    /** Adds how alike each video is to that vector, times the weight, to these sums. */
+    void addSimilarities(SparseVector vector, float weight, float[] sums) {
         for (int i = 0; i < vector.features.length; i++) {
             int[] videos = mVideos[vector.features[i]];
             float[] values = mValues[vector.features[i]];
-            for (int j = 0; j < videos.length; j++) similarities[videos[j]] += vector.values[i] * values[j];
+            float value = weight * vector.values[i];
+            for (int j = 0; j < videos.length; j++) sums[videos[j]] += value * values[j];
         }
-        return similarities;
     }
 }

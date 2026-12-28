@@ -58,8 +58,10 @@ public enum VideoTagsDb {
     private static final String LIKES = "likes";
     private static final String CATEGORIES = "categories";
     // by_rule is 1 where a file name rule put the video in the category, 0 where the user did (and for
-    // the tags made before version 3)
+    // the tags made before version 3), 2 (AUTOMATIC) where the automatic suggestions did
+    // (recommendations/CategorySuggestions)
     private static final String VIDEO_CATEGORIES = "video_categories";
+    private static final int AUTOMATIC = 2;
     // categories the user took off a video, which the file name rule must not give back
     private static final String EXCLUSIONS = "video_category_exclusions";
     // strings attached to a category on the Category settings screen: regex 1 for a regular expression,
@@ -100,6 +102,27 @@ public enum VideoTagsDb {
             this.regex = regex;
             this.exclude = exclude;
         }
+    }
+
+    /** What some tags were before a change, to take it back. */
+    public static final class Undo {
+        private static final int NO_TAG = -1;
+
+        private static final class Tag {
+            final String path;
+            final long categoryId;
+            final int byRule;
+            final boolean refused;
+
+            Tag(String path, long categoryId, int byRule, boolean refused) {
+                this.path = path;
+                this.categoryId = categoryId;
+                this.byRule = byRule;
+                this.refused = refused;
+            }
+        }
+
+        private final List<Tag> mTags = new ArrayList<>();
     }
 
     public static final class Library {
@@ -237,11 +260,12 @@ public enum VideoTagsDb {
         return (int) DatabaseUtils.queryNumEntries(db(context), VIDEO_CATEGORIES);
     }
 
-    /** @return a text that changes when a video gets a category or loses one */
+    /** @return a text that changes when a video gets a category or loses one, or it becomes the user's */
     public synchronized String getTagsState(Context context) {
-        try (Cursor c = db(context).rawQuery("SELECT COUNT(*), MAX(rowid), SUM(category_id) FROM " + VIDEO_CATEGORIES, null)) {
+        try (Cursor c = db(context).rawQuery("SELECT COUNT(*), MAX(rowid), SUM(category_id), SUM(by_rule) FROM "
+                + VIDEO_CATEGORIES, null)) {
             c.moveToFirst();
-            return c.getLong(0) + " " + c.getLong(1) + " " + c.getLong(2);
+            return c.getLong(0) + " " + c.getLong(1) + " " + c.getLong(2) + " " + c.getLong(3);
         }
     }
 
@@ -290,11 +314,7 @@ public enum VideoTagsDb {
         if (trimmed.isEmpty() || paths.isEmpty()) return null;
         SQLiteDatabase db = db(context);
         db.beginTransaction();
-        // by_rule 0: the user's choice, even where a file name rule had put it already
-        try (SQLiteStatement tag = db.compileStatement("INSERT OR REPLACE INTO " + VIDEO_CATEGORIES
-                + " (path, category_id, by_rule) VALUES (?, ?, 0)");
-             SQLiteStatement forgetExclusion = db.compileStatement("DELETE FROM " + EXCLUSIONS
-                     + " WHERE path = ? AND category_id = ?")) {
+        try {
             ContentValues category = new ContentValues();
             category.put("name", trimmed);
             db.insertWithOnConflict(CATEGORIES, null, category, SQLiteDatabase.CONFLICT_IGNORE);
@@ -305,8 +325,22 @@ public enum VideoTagsDb {
             }
             Set<Long> given = linkedFrom(db, found.id);
             given.add(found.id);
+            tag(db, paths, given);
+            db.setTransactionSuccessful();
+            return found;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /** Puts the videos in the categories as the user's choice, even where something else had put them already. */
+    private static void tag(SQLiteDatabase db, Collection<String> paths, Set<Long> categoryIds) {
+        try (SQLiteStatement tag = db.compileStatement("INSERT OR REPLACE INTO " + VIDEO_CATEGORIES
+                + " (path, category_id, by_rule) VALUES (?, ?, 0)");
+             SQLiteStatement forgetExclusion = db.compileStatement("DELETE FROM " + EXCLUSIONS
+                     + " WHERE path = ? AND category_id = ?")) {
             for (String path : paths) {
-                for (long id : given) {
+                for (long id : categoryIds) {
                     tag.bindString(1, path);
                     tag.bindLong(2, id);
                     tag.executeInsert();
@@ -315,11 +349,189 @@ public enum VideoTagsDb {
                     forgetExclusion.executeUpdateDelete();
                 }
             }
+        }
+    }
+
+    /**
+     * Puts the videos in the category and the ones it is linked to, like addToCategory.
+     * @return what takes it back, or null if the category no longer exists
+     */
+    public synchronized Undo give(Context context, Collection<String> paths, long categoryId) {
+        SQLiteDatabase db = db(context);
+        db.beginTransaction();
+        try {
+            if (!exists(db, categoryId)) return null;
+            Set<Long> given = linkedFrom(db, categoryId);
+            given.add(categoryId);
+            Undo undo = new Undo();
+            for (String path : paths) remember(db, path, given, undo);
+            tag(db, paths, given);
             db.setTransactionSuccessful();
-            return found;
+            return undo;
         } finally {
             db.endTransaction();
         }
+    }
+
+    /**
+     * Remembers that the videos are not of these categories, as if the user had taken them off: neither a
+     * file name rule nor the automatic suggestions give them. A category the video is in stays.
+     * @param categoryIds by path
+     * @return what takes it back
+     */
+    public synchronized Undo refuse(Context context, Map<String, ? extends Collection<Long>> categoryIds) {
+        SQLiteDatabase db = db(context);
+        Undo undo = new Undo();
+        db.beginTransaction();
+        try (SQLiteStatement refuse = db.compileStatement("INSERT OR IGNORE INTO " + EXCLUSIONS + " (path, category_id)"
+                + " SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM " + VIDEO_CATEGORIES + " WHERE path = ?1 AND category_id = ?2)")) {
+            for (Map.Entry<String, ? extends Collection<Long>> video : categoryIds.entrySet()) {
+                remember(db, video.getKey(), video.getValue(), undo);
+                for (long id : video.getValue()) {
+                    refuse.bindString(1, video.getKey());
+                    refuse.bindLong(2, id);
+                    refuse.executeInsert();
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return undo;
+    }
+
+    private static boolean exists(SQLiteDatabase db, long categoryId) {
+        return DatabaseUtils.queryNumEntries(db, CATEGORIES, "_id = ?", new String[]{String.valueOf(categoryId)}) > 0;
+    }
+
+    private static void remember(SQLiteDatabase db, String path, Collection<Long> categoryIds, Undo undo) {
+        Map<Long, Integer> tags = new HashMap<>();
+        Set<Long> refused = new LinkedHashSet<>();
+        try (Cursor c = db.query(VIDEO_CATEGORIES, new String[]{"category_id", "by_rule"}, "path = ?", new String[]{path},
+                null, null, null)) {
+            while (c.moveToNext()) tags.put(c.getLong(0), c.getInt(1));
+        }
+        try (Cursor c = db.query(EXCLUSIONS, new String[]{"category_id"}, "path = ?", new String[]{path}, null, null, null)) {
+            while (c.moveToNext()) refused.add(c.getLong(0));
+        }
+        for (long id : categoryIds)
+            undo.mTags.add(new Undo.Tag(path, id, tags.getOrDefault(id, Undo.NO_TAG), refused.contains(id)));
+    }
+
+    /** Takes back what give, refuse, keepAutomatic or removeAutomatic did, leaving alone whatever else changed since. */
+    public synchronized void undo(Context context, Undo undo) {
+        SQLiteDatabase db = db(context);
+        db.beginTransaction();
+        try {
+            Set<Long> emptied = new LinkedHashSet<>();
+            for (Undo.Tag tag : undo.mTags) {
+                String[] key = {tag.path, String.valueOf(tag.categoryId)};
+                db.delete(VIDEO_CATEGORIES, "path = ? AND category_id = ?", key);
+                db.delete(EXCLUSIONS, "path = ? AND category_id = ?", key);
+                if (!exists(db, tag.categoryId)) continue; // deleted since
+                ContentValues values = new ContentValues();
+                values.put("path", tag.path);
+                values.put("category_id", tag.categoryId);
+                if (tag.refused) db.insert(EXCLUSIONS, null, values);
+                if (tag.byRule == Undo.NO_TAG) {
+                    emptied.add(tag.categoryId);
+                } else {
+                    values.put("by_rule", tag.byRule);
+                    db.insert(VIDEO_CATEGORIES, null, values);
+                }
+            }
+            for (long id : emptied) deleteIfEmpty(db, String.valueOf(id));
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /** @return the categories the user took off each video, by path */
+    public synchronized Map<String, Set<Long>> getRefused(Context context) {
+        Map<String, Set<Long>> refused = new HashMap<>();
+        try (Cursor c = db(context).query(EXCLUSIONS, new String[]{"path", "category_id"}, null, null, null, null, null)) {
+            while (c.moveToNext()) refused.computeIfAbsent(c.getString(0), path -> new LinkedHashSet<>()).add(c.getLong(1));
+        }
+        return refused;
+    }
+
+    /**
+     * Puts videos in a category because of the automatic suggestions, and in the ones it is linked to, except
+     * the videos that are in a category already and the ones the user took it off.
+     * @return how many videos were added to a category
+     */
+    public synchronized int addAutomatic(Context context, Map<String, Long> categoryIds) {
+        SQLiteDatabase db = db(context);
+        int added = 0;
+        db.beginTransaction();
+        try (SQLiteStatement insert = db.compileStatement("INSERT INTO " + VIDEO_CATEGORIES + " (path, category_id, by_rule)"
+                + " SELECT ?1, ?2, " + AUTOMATIC + " WHERE EXISTS (SELECT 1 FROM " + CATEGORIES + " WHERE _id = ?2)"
+                + " AND NOT EXISTS (SELECT 1 FROM " + VIDEO_CATEGORIES + " WHERE path = ?1)"
+                + " AND NOT EXISTS (SELECT 1 FROM " + EXCLUSIONS + " WHERE path = ?1 AND category_id = ?2)")) {
+            for (Map.Entry<String, Long> video : categoryIds.entrySet()) {
+                insert.bindString(1, video.getKey());
+                insert.bindLong(2, video.getValue());
+                if (insert.executeInsert() != -1) added++;
+            }
+            applyLinks(db);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return added;
+    }
+
+    /** @return the categories the automatic suggestions gave and the user didn't check yet, by path */
+    public synchronized Map<String, List<Long>> getAutomatic(Context context) {
+        Map<String, List<Long>> automatic = new HashMap<>();
+        try (Cursor c = db(context).query(VIDEO_CATEGORIES, new String[]{"path", "category_id"}, "by_rule = " + AUTOMATIC,
+                null, null, null, null)) {
+            while (c.moveToNext()) automatic.computeIfAbsent(c.getString(0), path -> new ArrayList<>()).add(c.getLong(1));
+        }
+        return automatic;
+    }
+
+    /** @return what the automatic categories of these videos are before something is done with them */
+    private Undo rememberAutomatic(Context context, Collection<String> paths) {
+        Map<String, List<Long>> automatic = getAutomatic(context);
+        Undo undo = new Undo();
+        for (String path : paths) remember(db(context), path, automatic.getOrDefault(path, Collections.emptyList()), undo);
+        return undo;
+    }
+
+    /**
+     * Makes the automatic categories of these videos the user's.
+     * @return what takes it back
+     */
+    public synchronized Undo keepAutomatic(Context context, Collection<String> paths) {
+        SQLiteDatabase db = db(context);
+        Undo undo = rememberAutomatic(context, paths);
+        ContentValues kept = new ContentValues();
+        kept.put("by_rule", 0);
+        db.beginTransaction();
+        try {
+            for (String path : paths)
+                db.update(VIDEO_CATEGORIES, kept, "path = ? AND by_rule = " + AUTOMATIC, new String[]{path});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return undo;
+    }
+
+    /**
+     * Takes these videos out of their automatic categories for good, like removeFromCategory.
+     * @return what takes it back
+     */
+    public synchronized Undo removeAutomatic(Context context, Collection<String> paths) {
+        Undo undo = rememberAutomatic(context, paths);
+        Map<Long, List<String>> byCategory = new HashMap<>();
+        for (Undo.Tag tag : undo.mTags)
+            byCategory.computeIfAbsent(tag.categoryId, category -> new ArrayList<>()).add(tag.path);
+        for (Map.Entry<Long, List<String>> category : byCategory.entrySet())
+            removeFromCategory(context, category.getValue(), category.getKey());
+        return undo;
     }
 
     /** Takes one video out of the category, see the other removeFromCategory. */
@@ -622,6 +834,7 @@ public enum VideoTagsDb {
      * Gives every video the categories that the ones it is in are linked to, following the links on,
      * except where the user took the category off the video. These tags count as the user's (by_rule 0),
      * also where a file name rule had put the category already: removing a string doesn't take them back.
+     * The ones that only come from an automatic category are automatic too.
      * @return how many videos were added to a category
      */
     private static int applyLinks(SQLiteDatabase db) {
@@ -631,16 +844,18 @@ public enum VideoTagsDb {
         while (true) {
             // one link further on each time, until no video gets a category
             db.execSQL("INSERT OR IGNORE INTO " + VIDEO_CATEGORIES + " (path, category_id, by_rule)"
-                    + " SELECT vc.path, l.to_id, 0 FROM " + VIDEO_CATEGORIES + " vc JOIN " + LINKS + " l ON l.from_id = vc.category_id"
+                    + " SELECT vc.path, l.to_id, MIN(CASE vc.by_rule WHEN " + AUTOMATIC + " THEN " + AUTOMATIC + " ELSE 0 END)"
+                    + " FROM " + VIDEO_CATEGORIES + " vc JOIN " + LINKS + " l ON l.from_id = vc.category_id"
                     + " WHERE EXISTS (SELECT 1 FROM " + CATEGORIES + " WHERE _id = l.to_id)"
-                    + " AND NOT EXISTS (SELECT 1 FROM " + EXCLUSIONS + " e WHERE e.path = vc.path AND e.category_id = l.to_id)");
+                    + " AND NOT EXISTS (SELECT 1 FROM " + EXCLUSIONS + " e WHERE e.path = vc.path AND e.category_id = l.to_id)"
+                    + " GROUP BY vc.path, l.to_id");
             long now = DatabaseUtils.queryNumEntries(db, VIDEO_CATEGORIES);
             if (now == count) break;
             count = now;
         }
         // a category a file name rule had put on a video also comes from a link: the rule no longer takes it back
         db.execSQL("UPDATE " + VIDEO_CATEGORIES + " SET by_rule = 0 WHERE by_rule = 1 AND EXISTS (SELECT 1 FROM "
-                + VIDEO_CATEGORIES + " s JOIN " + LINKS + " l ON l.from_id = s.category_id"
+                + VIDEO_CATEGORIES + " s JOIN " + LINKS + " l ON l.from_id = s.category_id AND s.by_rule != " + AUTOMATIC
                 + " WHERE s.path = " + VIDEO_CATEGORIES + ".path AND l.to_id = " + VIDEO_CATEGORIES + ".category_id)");
         return (int) (count - before);
     }

@@ -24,6 +24,17 @@
             android:paddingEnd="@dimen/video_info_margin_half"
             android:paddingBottom="@dimen/video_info_margin_quarter"
             app:chipSpacingHorizontal="@dimen/video_info_margin_quarter" />
+        <!-- the ones it may belong to (SuggestedCategoryPills) -->
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/suggested_category_chips"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:theme="@style/Theme.MaterialComponents.Bridge"
+            android:paddingStart="@dimen/video_info_margin_half"
+            android:paddingEnd="@dimen/video_info_margin_half"
+            android:paddingBottom="@dimen/video_info_margin_quarter"
+            android:visibility="gone"
+            app:chipSpacingHorizontal="@dimen/video_info_margin_quarter" />
         <TextView
             android:id="@+id/categories_hint"
             style="@style/VideoInfoFileInfo"

@@ -218,6 +218,26 @@ On a device: a lock that starts during a video stops it, full screen, in picture
 
 On a device: the row under the categories scrolls sideways without turning to the next video, and stays where it was on the way back from one of its videos; the "Similar videos" button opens the page with the same videos first; a change of category or of a slider changes both; 0 videos hides the row, not the button; neither is there when the page is opened from the player.
 
+### 19. Category Suggestions (`recommendations/*Test`, `utils/VideoTagsDbTest`)
+
+The method and its results are in `CATEGORY_SUGGESTIONS.md`.
+
+- `VideoLikenessTest`, `LabelSpreadingTest`, `SuggestionGroupsTest` (plain JUnit): each clue alone finds the right videos; the spreading gives values worked out by hand, reaches a neighbour's neighbour, never suggests a category the video has nor counts it for itself, and moves up the ones that go with it; groups share their first suggestion and are always the same.
+- `PictureEdgesTest` (Robolectric, real pictures): what a thumbnail looks like, whatever its size and brightness; unreadable files.
+- `RecordFileTest`, `SavedLinksTest`, `SavedPicturesTest`, `ParallelTest` (plain JUnit): what is kept in files gives the same as working everything out, also when the end of a file is cut off; only what is new is worked out, and everything once 1% changed.
+- `CategorySuggestionsTest` (Robolectric, on the real schemas): videos with and without categories, refused ones, hidden videos, changes taken into account; automatic categories only for videos without any and after the file name rules, not spreading, not given again once removed, and nothing done when nothing changed; the pills of the details page.
+- `CategorySuggestionsActivityTest` (Robolectric): the lists, ticking, giving a category, "Not these", the switch, Keep and Remove, and Undo.
+- `VideoTagsDbTest`: automatic categories next to the user's and the rules', through links too; what is taken back is exactly what was there.
+- `CategorySuggestionsAccuracyTest`: how often the suggestions are right on a real library. Skipped unless a folder is given; its input is personal, never commit it, and it prints totals only:
+
+```bash
+./gradlew testNoamazonDebugUnitTest --tests '*CategorySuggestionsAccuracyTest' -i -Dnova.test.suggestionsLibrary=/absolute/path/to/folder
+```
+
+The folder has `media.db`, `video_tags_db` and `app_image_thumbs/` from the archives of `build-apk.sh --backup`, and in `earlier/`, if any, older `video_tags_db` files of the same library.
+
+On a device: the first opening of the page shows its progress; giving a category to a group and Undo leave the tags as they were; a long press on a video opens its details page, which has the pills; both orientations.
+
 ## CLI Track Selection Extraction Tool
 
 A standalone CLI script is provided to inspect video files using `ffprobe` and `jq`, evaluate Nova's selection rules, and optionally append the generated test case to `track_selection_tests.csv`.

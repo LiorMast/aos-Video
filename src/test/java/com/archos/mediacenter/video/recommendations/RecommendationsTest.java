@@ -63,7 +63,7 @@ import static org.junit.Assert.assertTrue;
 @Config(sdk = 33, application = Application.class)
 public class RecommendationsTest {
 
-    /** Runs the queries on the video view of the media library, as VideoProvider does. */
+    /** Runs the queries on the video view or the thumbnails of the media library, as VideoProvider does. */
     public static class LibraryProvider extends ContentProvider {
         static SQLiteDatabase sDatabase;
         /** Called with the columns of each query, before it runs. */
@@ -77,7 +77,9 @@ public class RecommendationsTest {
         @Override
         public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
             sOnQuery.accept(projection);
-            return sDatabase.query(VideoOpenHelper.VIDEO_VIEW_NAME, projection, selection, args, null, null, sort);
+            String table = uri.getPath().endsWith("/video/thumbnails") ? VideoOpenHelper.VIDEOTHUMBNAIL_TABLE_NAME
+                    : VideoOpenHelper.VIDEO_VIEW_NAME;
+            return sDatabase.query(table, projection, selection, args, null, null, sort);
         }
 
         @Override

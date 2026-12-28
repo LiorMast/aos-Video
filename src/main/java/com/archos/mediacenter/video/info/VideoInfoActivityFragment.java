@@ -109,6 +109,7 @@ import com.archos.mediacenter.video.player.PlayerService;
 import com.archos.mediacenter.video.player.PrivateMode;
 import com.archos.mediacenter.video.recommendations.RecommendedVideosActivity;
 import com.archos.mediacenter.video.recommendations.RecommendedVideosCard;
+import com.archos.mediacenter.video.recommendations.SuggestedCategoryPills;
 import com.archos.mediacenter.video.utils.DbUtils;
 import com.archos.mediacenter.video.utils.DelayedBackgroundLoader;
 import com.archos.mediacenter.video.utils.CodecDiscovery;
@@ -333,6 +334,7 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
     private Button mEditCategoriesButton;
     private CardView mCategoriesContainer;
     private ChipGroup mCategoryChips;
+    private SuggestedCategoryPills mSuggestedCategories;
     private TextView mCategoriesHint;
     private EditCategoriesDialog mCategoriesDialog;
     private Button mRecommendedButton;
@@ -518,6 +520,8 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         mRecommendedCard = new RecommendedVideosCard(requireActivity(), mRoot.findViewById(R.id.recommended_container));
         mCategoriesContainer = (CardView) mRoot.findViewById(R.id.categories_container);
         mCategoryChips = (ChipGroup) mRoot.findViewById(R.id.category_chips);
+        mSuggestedCategories = new SuggestedCategoryPills(mRoot.findViewById(R.id.suggested_category_chips),
+                this::updateCategoriesCard, this::updateTagViews);
         mCategoriesHint = (TextView) mRoot.findViewById(R.id.categories_hint);
         mRemoteResumeButton = (Button) mRoot.findViewById(R.id.remote_resume);
         mRemoteResumeButton.setOnClickListener(this);
@@ -1047,13 +1051,12 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         mLikeButton.setVisibility(inLibrary ? View.VISIBLE : View.GONE);
         mEditCategoriesButton.setVisibility(inLibrary ? View.VISIBLE : View.GONE);
         mCategoryChips.removeAllViews();
+        mCategoriesHint.setVisibility(inLibrary ? View.GONE : View.VISIBLE);
         if (!inLibrary) {
-            mCategoriesHint.setVisibility(View.VISIBLE);
-            mCategoriesContainer.setVisibility(View.VISIBLE);
+            updateSuggestedCategories(Collections.emptyList());
             updateRecommendations();
             return;
         }
-        mCategoriesHint.setVisibility(View.GONE);
         String path = mCurrentVideo.getFilePath();
         // a category whose name is in the file name comes with it (unless the user took it off)
         CategoryAutoTagger.syncVideo(requireContext(), path);
@@ -1071,15 +1074,33 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
             mCategoryChips.addView(chip);
         }
         tintCategoryChips();
-        mCategoriesContainer.setVisibility(categories.isEmpty() ? View.GONE : View.VISIBLE);
+        updateSuggestedCategories(categories);
         // the players of the categories changed with them; the buttons start from their own texts
         updateActionButtons();
         updateRecommendations();
     }
 
+    // whether the page can lead to other videos and other categories
+    private boolean offersMore() {
+        return mCurrentVideo.isIndexed() && !mIsLaunchFromPlayer;
+    }
+
+    // for the page on screen only, like the recommendations below
+    private void updateSuggestedCategories(List<VideoTagsDb.Category> categories) {
+        if (isResumed()) mSuggestedCategories.show(offersMore() ? mCurrentVideo.getFilePath() : null, categories);
+        updateCategoriesCard();
+    }
+
+    // there when it has something to show
+    private void updateCategoriesCard() {
+        boolean empty = mCategoriesHint.getVisibility() == View.GONE && mCategoryChips.getChildCount() == 0
+                && mRoot.findViewById(R.id.suggested_category_chips).getVisibility() == View.GONE;
+        mCategoriesContainer.setVisibility(empty ? View.GONE : View.VISIBLE);
+    }
+
     // for the page on screen only, not the ones ready beside it: it comes here again once it is
     private void updateRecommendations() {
-        boolean offered = mCurrentVideo.isIndexed() && !mIsLaunchFromPlayer;
+        boolean offered = offersMore();
         mRecommendedButton.setVisibility(offered ? View.VISIBLE : View.GONE);
         if (isResumed()) mRecommendedCard.show(offered ? mCurrentVideo : null);
     }
@@ -2502,6 +2523,7 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
     @Override
     public void onPause() {
         if (log.isDebugEnabled()) log.debug("onPause");
+        mSuggestedCategories.stop();
         removeNetworkListener();
         super.onPause();
     }

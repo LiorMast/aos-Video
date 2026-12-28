@@ -998,6 +998,66 @@
     <string name="recommended_videos">Similar videos</string>
     <!-- Page of the similar videos: shown when no video of the library is like this one -->
     <string name="recommended_none">No video in the library is like this one yet. Giving it a category helps to find some.</string>
+    <!-- Filter drawer: button to the page of categories suggested for the videos of the library, also its title -->
+    <string name="category_suggestions">Suggested categories</string>
+    <!-- Suggested categories page: titles of its lists. %1$d is how many videos have a suggestion -->
+    <string name="category_suggestions_without">Without categories (%1$d)</string>
+    <string name="category_suggestions_with">With categories (%1$d)</string>
+    <!-- The videos that were given a category automatically, to check -->
+    <string name="category_suggestions_review">Review added (%1$d)</string>
+    <!-- Suggested categories page: switch, and what it does -->
+    <string name="category_suggestions_automatic">Add the sure ones by itself</string>
+    <string name="category_suggestions_automatic_summary">Only to videos without categories, when a suggestion is at least 60 percent sure. Expect about 1 in 10 to be wrong; you can check them here.</string>
+    <!-- Suggested categories page: title of a group of videos that are alike. %1$d is how many there are, %2$d how many are ticked -->
+    <plurals name="category_suggestions_group">
+        <item quantity="one">%1$d video, %2$d ticked</item>
+        <item quantity="other">%1$d videos, %2$d ticked</item>
+    </plurals>
+    <plurals name="category_suggestions_unknown">
+        <item quantity="one">%1$d video without a suggestion, %2$d ticked</item>
+        <item quantity="other">%1$d videos without a suggestion, %2$d ticked</item>
+    </plurals>
+    <!-- The same with the categories the videos were given automatically before it. %1$s is their names, %2$s the title above -->
+    <string name="category_suggestions_in">%1$s · %2$s</string>
+    <!-- Suggested categories page, for the ticked videos: opens the Edit categories dialog -->
+    <string name="category_suggestions_other">Other…</string>
+    <!-- Suggested categories page, for the ticked videos: these categories are not suggested again -->
+    <string name="category_suggestions_refuse">Not these</string>
+    <!-- Suggested categories page, for the ticked videos that were given a category automatically -->
+    <string name="category_suggestions_keep">Keep</string>
+    <string name="category_suggestions_remove">Remove</string>
+    <!-- Suggested categories page: messages about what was done. %1$d is how many videos, %2$s the category -->
+    <plurals name="category_suggestions_given">
+        <item quantity="one">%1$d video added to %2$s</item>
+        <item quantity="other">%1$d videos added to %2$s</item>
+    </plurals>
+    <plurals name="category_suggestions_refused">
+        <item quantity="one">Not suggested again for %1$d video</item>
+        <item quantity="other">Not suggested again for %1$d videos</item>
+    </plurals>
+    <plurals name="category_suggestions_kept">
+        <item quantity="one">%1$d video kept</item>
+        <item quantity="other">%1$d videos kept</item>
+    </plurals>
+    <plurals name="category_suggestions_removed">
+        <item quantity="one">Taken off %1$d video</item>
+        <item quantity="other">Taken off %1$d videos</item>
+    </plurals>
+    <plurals name="category_suggestions_added">
+        <item quantity="one">%1$d video got a suggested category</item>
+        <item quantity="other">%1$d videos got a suggested category</item>
+    </plurals>
+    <!-- When the switch is turned on and no video got one -->
+    <string name="category_suggestions_none_sure">No suggestion is sure enough right now</string>
+    <!-- Takes back what the message tells -->
+    <string name="category_suggestions_undo">Undo</string>
+    <!-- Suggested categories page: shown when a list is empty -->
+    <string name="category_suggestions_none">Nothing to suggest here</string>
+    <!-- Suggested categories: pill of a category the video may belong to; a tap adds it. %1$s is its name -->
+    <string name="category_suggestions_add">+ %1$s</string>
+    <!-- Suggested categories, while they are worked out: how many of the videos are done -->
+    <string name="category_suggestions_thumbnails">Reading the thumbnails: %1$d of %2$d</string>
+    <string name="category_suggestions_comparing">Comparing the videos: %1$d of %2$d</string>
     <!-- Page of the similar videos: shown when the three sliders of their settings are at 0 -->
     <string name="recommended_no_weight">Categories, file names and watching habits are all at 0. Raise one of them in Preferences, Similar videos.</string>
     <string name="recommended_videos_summary">How many a video shows, and what they are chosen on</string>

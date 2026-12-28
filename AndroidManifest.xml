@@ -1136,6 +1136,12 @@
             android:label="@string/recommended_videos"
             android:theme="@style/ArchosThemeBlue" />
         <activity
+            android:name=".recommendations.CategorySuggestionsActivity"
+            android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize"
+            android:exported="false"
+            android:label="@string/category_suggestions"
+            android:theme="@style/ArchosThemeBlue" />
+        <activity
             android:name=".recommendations.RecommendationSettingsActivity"
             android:excludeFromRecents="true"
             android:exported="false"

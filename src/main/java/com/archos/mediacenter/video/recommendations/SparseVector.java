@@ -27,6 +27,15 @@ final class SparseVector {
         normalize(values, 0, 1);
     }
 
+    /** @return how alike the two are, from 0 to 1 */
+    float similarity(SparseVector other) {
+        float sum = 0;
+        for (int i = 0; i < features.length; i++)
+            for (int j = 0; j < other.features.length; j++)
+                if (features[i] == other.features[j]) sum += values[i] * other.values[j];
+        return sum;
+    }
+
     /** Scales the vector made of every step-th value from start to length 1; a null one stays so. */
     static void normalize(float[] values, int start, int step) {
         double squares = 0;

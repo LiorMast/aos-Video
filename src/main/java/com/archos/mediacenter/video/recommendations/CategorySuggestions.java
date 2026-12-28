@@ -1,0 +1,464 @@
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package com.archos.mediacenter.video.recommendations;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.widget.Toast;
+
+import androidx.annotation.StringRes;
+import androidx.preference.PreferenceManager;
+
+import com.archos.mediacenter.video.R;
+import com.archos.mediacenter.video.browser.adapters.object.Video;
+import com.archos.mediacenter.video.utils.CategoryAutoTagger;
+import com.archos.mediacenter.video.utils.VideoTagsDb;
+import com.archos.mediaprovider.video.VideoStore;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+/**
+ * The categories that library videos may belong to, from the ones of the videos most like them: links
+ * between the videos (VideoLikeness, SavedLinks), along which the known categories spread (LabelSpreading).
+ * How well that works is in doc/CATEGORY_SUGGESTIONS.md. The first time takes a minute or so, then what
+ * takes long is kept in files and the rest in memory. Nothing is done until something is asked for.
+ */
+public final class CategorySuggestions {
+
+    private static final Logger log = LoggerFactory.getLogger(CategorySuggestions.class);
+
+    private static final int LINKS = 15;
+    private static final int MAX_SUGGESTIONS = 3;
+    // how sure a suggestion is at least, for a video without categories and for one with some, which is
+    // harder; and to be ticked on the review page, and to be added automatically
+    private static final float SURE_WITHOUT = 0.3f;
+    private static final float SURE_WITH = 0.4f;
+    private static final float SURE_TICKED = 0.5f;
+    private static final float SURE_AUTOMATIC = 0.6f;
+
+    // in the default preferences
+    private static final String KEY_AUTOMATIC = "category_suggestions_automatic";
+    // the state of the library and the tags after the last time suggestions were added automatically
+    private static final String KEY_DONE = "category_suggestions_done";
+
+    private static final Uri VIDEOS = VideoStore.Video.Media.EXTERNAL_CONTENT_URI;
+    private static final Uri THUMBNAILS = VideoStore.Video.Thumbnails.EXTERNAL_CONTENT_URI;
+
+    /** The part of the work that takes long, while it is under way. */
+    static final class Progress {
+        /** With how many are done, and of how many. */
+        @StringRes
+        final int text;
+        final int done;
+        final int total;
+
+        Progress(int text, int done, int total) {
+            this.text = text;
+            this.done = done;
+            this.total = total;
+        }
+    }
+
+    /** Everything there is to review, in groups, the ones with the most and surest videos first. */
+    static final class Review {
+        /** The last group has the videos without a suggestion. */
+        final List<ReviewGroup> withoutCategories = new ArrayList<>();
+        final List<ReviewGroup> withCategories = new ArrayList<>();
+        /** Their suggestions are the categories that were added automatically. */
+        final List<ReviewGroup> added = new ArrayList<>();
+    }
+
+    /** The videos of the media library and their links. */
+    private static final class Library {
+        final String state;
+        final List<Long> ids = new ArrayList<>();
+        final List<VideoLikeness.Features> videos = new ArrayList<>();
+        final Map<String, Integer> indexes = new HashMap<>();
+        List<Neighbours> links;
+        private VideoLikeness mLikeness;
+
+        Library(String state) {
+            this.state = state;
+        }
+
+        VideoLikeness likeness() {
+            if (mLikeness == null) {
+                long start = SystemClock.elapsedRealtime();
+                mLikeness = new VideoLikeness(videos);
+                if (log.isDebugEnabled()) log.debug("likeness: {} ms", SystemClock.elapsedRealtime() - start);
+            }
+            return mLikeness;
+        }
+    }
+
+    /** The categories of the videos, by their index in the library, and what they tell of the others. */
+    private static final class Tags {
+        final String state;
+        final List<VideoTagsDb.Category> categories;
+        final Map<Long, Integer> indexes = new HashMap<>();
+        /** All the ones of each video, the automatic ones too. */
+        int[][] all;
+        LabelSpreading spreading;
+
+        Tags(String state, List<VideoTagsDb.Category> categories) {
+            this.state = state;
+            this.categories = categories;
+            for (int i = 0; i < categories.size(); i++) indexes.put(categories.get(i).id, i);
+        }
+
+        int[] indexes(Collection<Long> ids) {
+            return ids.stream().filter(indexes::containsKey).mapToInt(indexes::get).toArray();
+        }
+
+        List<VideoTagsDb.Category> get(List<Integer> indexes) {
+            List<VideoTagsDb.Category> found = new ArrayList<>();
+            for (int index : indexes) found.add(categories.get(index));
+            return found;
+        }
+    }
+
+    // less urgent than what the pages show
+    private static final Worker sWorker = new Worker(Thread.NORM_PRIORITY - 1);
+    private static volatile Progress sProgress;
+
+    private static Library sLibrary;
+    private static Tags sTags;
+
+    private CategorySuggestions() {
+    }
+
+    /** @return whether the surest suggestions are added to the videos without categories by themselves */
+    static boolean isAutomatic(Context context) {
+        return PreferenceManager.getDefaultSharedPreferences(context).getBoolean(KEY_AUTOMATIC, false);
+    }
+
+    static void setAutomatic(Context context, boolean automatic) {
+        PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean(KEY_AUTOMATIC, automatic).apply();
+    }
+
+    /** @return the long part of the work under way, or null */
+    static Progress getProgress() {
+        return sProgress;
+    }
+
+    /**
+     * Finds the categories the video may belong to in the background.
+     * @param done gets them on the main thread, unless cancelled
+     * @return what cancels it
+     */
+    public static Runnable load(Context context, String path, Consumer<List<VideoTagsDb.Category>> done) {
+        Context appContext = context.getApplicationContext();
+        return sWorker.load(() -> forVideo(appContext, path), Collections.emptyList(), done);
+    }
+
+    /** The same for everything there is to review. */
+    static Runnable loadReview(Context context, Consumer<Review> done) {
+        Context appContext = context.getApplicationContext();
+        return sWorker.load(() -> review(appContext), new Review(), done);
+    }
+
+    /**
+     * Changes the categories of videos in the background, before what is asked for later.
+     * @param change gives what takes it back, or null if nothing was done
+     * @param done gets that on the main thread
+     */
+    static void change(Context context, Function<Context, VideoTagsDb.Undo> change, Consumer<VideoTagsDb.Undo> done) {
+        Context appContext = context.getApplicationContext();
+        sWorker.load(() -> change.apply(appContext), null, done);
+    }
+
+    /**
+     * Adds the surest suggestions in the background if the user chose so.
+     * @param done gets how many videos got one, on the main thread
+     */
+    static void addAutomatically(Context context, Consumer<Integer> done) {
+        Context appContext = context.getApplicationContext();
+        sWorker.load(() -> addAutomatically(appContext), 0, done);
+    }
+
+    /**
+     * Adds the surest suggestions in the background if the user chose so, once the main thread has nothing
+     * left to do, and tells how many videos got one.
+     */
+    public static void addAutomaticallyWhenIdle(Context context) {
+        if (!isAutomatic(context)) return;
+        Context appContext = context.getApplicationContext();
+        Looper.myQueue().addIdleHandler(() -> {
+            addAutomatically(appContext, added -> {
+                if (added > 0) Toast.makeText(appContext, appContext.getResources()
+                        .getQuantityString(R.plurals.category_suggestions_added, added, added), Toast.LENGTH_LONG).show();
+            });
+            return false;
+        });
+    }
+
+    /** @return the categories to suggest for the video at that path, the surest first */
+    static synchronized List<VideoTagsDb.Category> forVideo(Context context, String path) {
+        refresh(context);
+        Integer video = sLibrary.indexes.get(path);
+        if (video == null) return Collections.emptyList();
+        List<Integer> categories = new ArrayList<>();
+        for (Suggestion suggestion : suggest(video, VideoTagsDb.INSTANCE.getRefused(context))) categories.add(suggestion.category);
+        return sTags.get(categories);
+    }
+
+    /** @return the categories to suggest for that video, the surest first */
+    private static List<Suggestion> suggest(int video, Map<String, Set<Long>> refused) {
+        float[] confidences = sTags.spreading.confidences(video);
+        for (int category : sTags.all[video]) confidences[category] = 0;
+        for (int category : sTags.indexes(refused.getOrDefault(sLibrary.videos.get(video).path, Collections.emptySet())))
+            confidences[category] = 0;
+        return surest(confidences, sTags.all[video].length == 0 ? SURE_WITHOUT : SURE_WITH);
+    }
+
+    /** @return the same for every video of the library */
+    private static List<List<Suggestion>> suggest(Map<String, Set<Long>> refused) {
+        List<List<Suggestion>> all = new ArrayList<>(Collections.nCopies(sLibrary.videos.size(), null));
+        Parallel.forEach(all.size(), video -> all.set(video, suggest(video, refused)));
+        return all;
+    }
+
+    private static List<Suggestion> surest(float[] confidences, float limit) {
+        List<Suggestion> suggestions = new ArrayList<>();
+        for (int category = 0; category < confidences.length; category++)
+            if (confidences[category] >= limit) suggestions.add(new Suggestion(category, confidences[category]));
+        suggestions.sort((a, b) -> Float.compare(b.confidence, a.confidence));
+        return suggestions.size() > MAX_SUGGESTIONS ? suggestions.subList(0, MAX_SUGGESTIONS) : suggestions;
+    }
+
+    static synchronized Review review(Context context) {
+        refreshLibrary(context);
+        // the groups need both, and they don't need each other
+        Parallel.forEach(2, i -> {
+            if (i == 0) refreshTags(context);
+            else sLibrary.likeness();
+        });
+        long start = SystemClock.elapsedRealtime();
+        Map<String, Set<Long>> refused = VideoTagsDb.INSTANCE.getRefused(context);
+        Map<String, List<Long>> automatic = VideoTagsDb.INSTANCE.getAutomatic(context);
+        Map<Integer, List<Suggestion>> without = new LinkedHashMap<>();
+        Map<Integer, List<Suggestion>> with = new LinkedHashMap<>();
+        Map<Integer, List<Suggestion>> added = new LinkedHashMap<>();
+        List<Integer> none = new ArrayList<>();
+        List<List<Suggestion>> all = suggest(refused);
+        for (int video = 0; video < all.size(); video++) {
+            List<Long> toCheck = automatic.get(sLibrary.videos.get(video).path);
+            if (toCheck != null) {
+                float[] confidences = sTags.spreading.confidences(video);
+                List<Suggestion> given = new ArrayList<>();
+                for (int category : sTags.indexes(toCheck)) given.add(new Suggestion(category, confidences[category]));
+                given.sort((a, b) -> Float.compare(b.confidence, a.confidence));
+                if (!given.isEmpty()) added.put(video, given);
+                continue;
+            }
+            List<Suggestion> suggestions = all.get(video);
+            boolean hasNone = sTags.all[video].length == 0;
+            if (!suggestions.isEmpty()) (hasNone ? without : with).put(video, suggestions);
+            else if (hasNone) none.add(video);
+        }
+        long suggested = SystemClock.elapsedRealtime();
+        List<Long> ids = new ArrayList<>();
+        for (Map<Integer, List<Suggestion>> videos : List.of(without, with, added))
+            for (int video : videos.keySet()) ids.add(sLibrary.ids.get(video));
+        for (int video : none) ids.add(sLibrary.ids.get(video));
+        Map<Long, Video> videos = new HashMap<>();
+        for (Video video : Recommendations.readVideos(context, ids)) videos.put(video.getId(), video);
+        long read = SystemClock.elapsedRealtime();
+        Review review = new Review();
+        group(without, videos, SURE_TICKED, review.withoutCategories);
+        group(with, videos, SURE_TICKED, review.withCategories);
+        group(added, videos, 0, review.added);
+        List<Video> rest = new ArrayList<>();
+        for (int video : none) if (videos.containsKey(sLibrary.ids.get(video))) rest.add(videos.get(sLibrary.ids.get(video)));
+        if (!rest.isEmpty()) review.withoutCategories.add(new ReviewGroup(Collections.emptyList(), rest, new HashSet<>()));
+        if (log.isDebugEnabled()) log.debug("review: suggestions {} ms, {} videos {} ms, groups {} ms", suggested - start,
+                videos.size(), read - suggested, SystemClock.elapsedRealtime() - read);
+        return review;
+    }
+
+    /** @param videos the ones to show, by id: a video that is hidden is not there */
+    private static void group(Map<Integer, List<Suggestion>> suggestions, Map<Long, Video> videos, float ticked,
+                              List<ReviewGroup> groups) {
+        Map<Integer, Suggestion> firsts = new LinkedHashMap<>();
+        for (Map.Entry<Integer, List<Suggestion>> video : suggestions.entrySet())
+            if (videos.containsKey(sLibrary.ids.get(video.getKey()))) firsts.put(video.getKey(), video.getValue().get(0));
+        if (firsts.isEmpty()) return;
+        for (SuggestionGroups.Group group : SuggestionGroups.group(firsts, sLibrary.likeness())) {
+            List<Video> shown = new ArrayList<>();
+            Set<String> chosen = new HashSet<>();
+            float[] sums = new float[sTags.categories.size()];
+            for (int index : group.videos) {
+                Video video = videos.get(sLibrary.ids.get(index));
+                shown.add(video);
+                if (firsts.get(index).confidence >= ticked) chosen.add(video.getFilePath());
+                for (Suggestion suggestion : suggestions.get(index)) sums[suggestion.category] += suggestion.confidence;
+            }
+            sums[group.category] = Float.MAX_VALUE; // the one they share is first
+            List<Integer> categories = new ArrayList<>();
+            for (Suggestion suggestion : surest(sums, Float.MIN_VALUE)) categories.add(suggestion.category);
+            groups.add(new ReviewGroup(sTags.get(categories), shown, chosen));
+        }
+    }
+
+    /**
+     * Puts the videos without categories in the one that is suggested first for them if it is sure enough,
+     * where no file name rule gives one, if the user chose so.
+     * @return how many videos got one
+     */
+    static synchronized int addAutomatically(Context context) {
+        SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(context);
+        if (!isAutomatic(context)
+                || (readState(context) + VideoTagsDb.INSTANCE.getTagsState(context)).equals(preferences.getString(KEY_DONE, null))) return 0;
+        refresh(context);
+        Map<String, Set<Long>> refused = VideoTagsDb.INSTANCE.getRefused(context);
+        Map<String, Long> sure = new LinkedHashMap<>();
+        List<List<Suggestion>> all = suggest(refused);
+        for (int video = 0; video < all.size(); video++) {
+            if (sTags.all[video].length > 0) continue;
+            List<Suggestion> suggestions = all.get(video);
+            if (!suggestions.isEmpty() && suggestions.get(0).confidence >= SURE_AUTOMATIC)
+                sure.put(sLibrary.videos.get(video).path, sTags.categories.get(suggestions.get(0).category).id);
+        }
+        CategoryAutoTagger.syncPaths(context, sure.keySet());
+        int added = VideoTagsDb.INSTANCE.addAutomatic(context, sure);
+        // what was added suggests nothing by itself: there is nothing more to do in that state
+        preferences.edit().putString(KEY_DONE, sLibrary.state + VideoTagsDb.INSTANCE.getTagsState(context)).apply();
+        if (log.isDebugEnabled()) log.debug("addAutomatically: {} videos", added);
+        return added;
+    }
+
+    /** Brings what is in memory up to date with the library and the categories. */
+    private static void refresh(Context context) {
+        refreshLibrary(context);
+        refreshTags(context);
+    }
+
+    private static void refreshLibrary(Context context) {
+        String state = readState(context);
+        if (sLibrary == null || !state.equals(sLibrary.state)) {
+            sLibrary = null;
+            sTags = null;
+            sLibrary = readLibrary(context, state);
+        }
+    }
+
+    private static void refreshTags(Context context) {
+        String tagsState = VideoTagsDb.INSTANCE.getTagsState(context);
+        if (sTags == null || !tagsState.equals(sTags.state)) sTags = readTags(context, tagsState);
+    }
+
+    private static String readState(Context context) {
+        return readState(context, VIDEOS) + " " + readState(context, THUMBNAILS) + " ";
+    }
+
+    // what comes gets a higher id than what was there before
+    private static String readState(Context context, Uri table) {
+        try (Cursor c = context.getContentResolver().query(table, new String[]{"COUNT(*)", "MAX(_id)"}, null, null, null)) {
+            return c != null && c.moveToFirst() ? c.getLong(0) + " " + c.getLong(1) : "";
+        }
+    }
+
+    private static Library readLibrary(Context context, String state) {
+        long start = SystemClock.elapsedRealtime();
+        File folder = new File(context.getCacheDir(), "category_suggestions");
+        Library library = new Library(state);
+        Map<Long, File> thumbnails = readThumbnails(context);
+        try {
+            Map<String, byte[]> pictures = SavedPictures.read(new ArrayList<>(thumbnails.values()),
+                    new RecordFile(new File(folder, "pictures")), PictureEdges::read,
+                    (done, total) -> sProgress = new Progress(R.string.category_suggestions_thumbnails, done, total));
+            long picturesRead = SystemClock.elapsedRealtime();
+            try (Cursor c = context.getContentResolver().query(VIDEOS, new String[]{VideoStore.Video.VideoColumns._ID,
+                    VideoStore.MediaColumns.DATA, MediaStore.Video.VideoColumns.WIDTH, MediaStore.Video.VideoColumns.HEIGHT,
+                    VideoStore.MediaColumns.SIZE, VideoStore.MediaColumns.DATE_MODIFIED}, null, null, null)) {
+                while (c != null && c.moveToNext()) {
+                    String path = c.getString(1);
+                    if (path == null) continue;
+                    File thumbnail = thumbnails.get(c.getLong(0));
+                    library.indexes.put(path, library.ids.size());
+                    library.ids.add(c.getLong(0));
+                    library.videos.add(new VideoLikeness.Features(path, c.getInt(2), c.getInt(3), c.getLong(4), c.getLong(5),
+                            thumbnail == null ? null : pictures.get(thumbnail.getName())));
+                }
+            }
+            long videosRead = SystemClock.elapsedRealtime();
+            library.links = SavedLinks.find(library.ids, library.videos, LINKS, library::likeness,
+                    new RecordFile(new File(folder, "links")),
+                    (done, total) -> sProgress = new Progress(R.string.category_suggestions_comparing, done, total));
+            if (log.isDebugEnabled()) log.debug("readLibrary: pictures {} ms, {} videos {} ms, links {} ms", picturesRead - start,
+                    library.ids.size(), videosRead - picturesRead, SystemClock.elapsedRealtime() - videosRead);
+        } finally {
+            sProgress = null;
+        }
+        return library;
+    }
+
+    /** @return the thumbnail of each video that has one, by video id. None is made. */
+    private static Map<Long, File> readThumbnails(Context context) {
+        Map<Long, File> thumbnails = new HashMap<>();
+        try (Cursor c = context.getContentResolver().query(THUMBNAILS, new String[]{VideoStore.Video.Thumbnails.VIDEO_ID,
+                VideoStore.Video.Thumbnails.DATA}, null, null, null)) {
+            while (c != null && c.moveToNext()) if (c.getString(1) != null) thumbnails.put(c.getLong(0), new File(c.getString(1)));
+        }
+        return thumbnails;
+    }
+
+    private static Tags readTags(Context context, String state) {
+        long start = SystemClock.elapsedRealtime();
+        Tags tags = new Tags(state, VideoTagsDb.INSTANCE.getAllCategories(context));
+        Map<String, List<Long>> ids = VideoTagsDb.INSTANCE.getCategoryIds(context);
+        Map<String, List<Long>> automatic = VideoTagsDb.INSTANCE.getAutomatic(context);
+        int[][] known = new int[sLibrary.videos.size()][];
+        tags.all = new int[known.length][];
+        for (int video = 0; video < known.length; video++) {
+            String path = sLibrary.videos.get(video).path;
+            List<Long> all = ids.getOrDefault(path, Collections.emptyList());
+            tags.all[video] = tags.indexes(all);
+            known[video] = tags.all[video];
+            if (!automatic.containsKey(path)) continue;
+            // nobody checked those yet: they tell nothing of other videos
+            List<Long> checked = new ArrayList<>(all);
+            checked.removeAll(automatic.get(path));
+            known[video] = tags.indexes(checked);
+        }
+        long read = SystemClock.elapsedRealtime();
+        tags.spreading = new LabelSpreading(sLibrary.links, known, tags.categories.size());
+        if (log.isDebugEnabled()) log.debug("readTags: read {} ms, spread {} ms", read - start, SystemClock.elapsedRealtime() - read);
+        return tags;
+    }
+
+    /** Leaves out what is in memory, for the tests. */
+    static synchronized void forget() {
+        sLibrary = null;
+        sTags = null;
+    }
+}

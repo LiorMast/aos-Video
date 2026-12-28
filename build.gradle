@@ -316,6 +316,9 @@ android {
                 outputs.upToDateWhen {false}
                 showStandardStreams = true
             }
+            // a copy of a real library, for CategorySuggestionsAccuracyTest
+            def library = System.getProperty('nova.test.suggestionsLibrary')
+            if (library != null) systemProperty 'nova.test.suggestionsLibrary', library
         }
     }
 

@@ -40,6 +40,7 @@ import androidx.fragment.app.FragmentManager;
 import androidx.preference.PreferenceManager;
 
 import com.archos.mediacenter.video.R;
+import com.archos.mediacenter.video.recommendations.CategorySuggestionsActivity;
 import com.archos.mediacenter.video.utils.CategoryNameMatcher;
 import com.archos.mediacenter.video.utils.CategoryPills;
 import com.archos.mediacenter.video.utils.VideoCategoriesActivity;
@@ -174,6 +175,8 @@ public final class VideoTagsFilterDrawer {
         // a category deleted there leaves the filter in refresh, when the page resumes
         mPanel.findViewById(R.id.filter_settings).setOnClickListener(v ->
                 mHost.startActivity(new Intent(mHost.requireContext(), VideoCategoriesActivity.class)));
+        mPanel.findViewById(R.id.filter_suggestions).setOnClickListener(v ->
+                mHost.startActivity(new Intent(mHost.requireContext(), CategorySuggestionsActivity.class)));
 
         mDrawer.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
             @Override

@@ -13,6 +13,8 @@
 package com.archos.mediacenter.video.utils;
 
 import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
 
 import androidx.test.core.app.ApplicationProvider;
 
@@ -26,6 +28,7 @@ import org.robolectric.annotation.Config;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -1024,5 +1027,172 @@ public class VideoTagsDbTest {
         mDb.removeFromCategory(mContext, A, id("Code"));
         mDb.addToCategory(mContext, A, "Java");
         assertFalse(three.equals(mDb.getTagsState(mContext)));
+    }
+
+    /** @return every tag with by_rule, and every category taken off a video, as they are in the database */
+    private Set<String> stored() {
+        Set<String> stored = new HashSet<>();
+        mDb.close();
+        try (SQLiteDatabase db = SQLiteDatabase.openDatabase(mContext.getDatabasePath(VideoTagsDb.DATABASE_NAME).getPath(),
+                null, SQLiteDatabase.OPEN_READONLY);
+             Cursor tags = db.rawQuery("SELECT path, category_id, by_rule FROM video_categories", null);
+             Cursor refused = db.rawQuery("SELECT path, category_id FROM video_category_exclusions", null)) {
+            while (tags.moveToNext()) stored.add(tags.getString(0) + " in " + tags.getLong(1) + " by " + tags.getInt(2));
+            while (refused.moveToNext()) stored.add(refused.getString(0) + " not in " + refused.getLong(1));
+        }
+        return stored;
+    }
+
+    private static Map<String, Long> automatic(String path, long categoryId) {
+        return Collections.singletonMap(path, categoryId);
+    }
+
+    @Test
+    public void givingACategoryIsUndoneExactly() {
+        mDb.addToCategory(mContext, "smb://nas/other.mkv", "Git");
+        mDb.addToCategory(mContext, "smb://nas/other.mkv", "Code");
+        mDb.link(mContext, id("Git"), id("Code"), false);
+        // A has the category by a rule, B refused the linked one, C has another category
+        mDb.addNameMatches(mContext, Collections.singletonMap(id("Git"), Collections.singletonList(A)));
+        mDb.addToCategory(mContext, B, "Code");
+        mDb.removeFromCategory(mContext, B, id("Code"));
+        mDb.addToCategory(mContext, C, "Java");
+        Set<String> before = stored();
+        VideoTagsDb.Undo undo = mDb.give(mContext, Arrays.asList(A, B, C), id("Git"));
+        assertEquals(set("Git", "Code"), categoryNames(A));
+        assertEquals(set("Git", "Code"), categoryNames(B));
+        assertEquals(set("Git", "Code", "Java"), categoryNames(C));
+        assertTrue(mDb.getRulePaths(mContext, id("Git")).isEmpty());
+        mDb.undo(mContext, undo);
+        assertEquals(before, stored());
+    }
+
+    @Test
+    public void undoLeavesWhatElseChangedInTheMeantime() {
+        mDb.addToCategory(mContext, B, "Git");
+        VideoTagsDb.Undo undo = mDb.give(mContext, Collections.singletonList(A), id("Git"));
+        mDb.addToCategory(mContext, A, "Java");
+        mDb.undo(mContext, undo);
+        assertEquals(set("Java"), categoryNames(A));
+        assertEquals(set("Git"), categoryNames(B));
+    }
+
+    @Test
+    public void refusedCategoriesAreRememberedAndCanBeUndone() {
+        mDb.addToCategory(mContext, B, "Git");
+        mDb.addToCategory(mContext, B, "Code");
+        Set<String> before = stored();
+        VideoTagsDb.Undo undo = mDb.refuse(mContext, Collections.singletonMap(A, Arrays.asList(id("Git"), id("Code"))));
+        assertEquals(Collections.singletonMap(A, new HashSet<>(Arrays.asList(id("Git"), id("Code")))), mDb.getRefused(mContext));
+        // no rule gives it any more
+        assertEquals(0, mDb.addNameMatches(mContext, Collections.singletonMap(id("Git"), Collections.singletonList(A))));
+        assertEquals(set("Git", "Code"), categoryNames(B));
+        mDb.undo(mContext, undo);
+        assertEquals(before, stored());
+    }
+
+    @Test
+    public void refusingACategoryTheVideoHasByNowDoesNothing() {
+        mDb.addToCategory(mContext, A, "Git");
+        mDb.refuse(mContext, Collections.singletonMap(A, Collections.singletonList(id("Git"))));
+        assertEquals(set("Git"), categoryNames(A));
+        assertTrue(mDb.getRefused(mContext).isEmpty());
+    }
+
+    @Test
+    public void automaticCategoriesGoOnlyToVideosWithoutAny() {
+        mDb.addToCategory(mContext, "smb://nas/other.mkv", "Git");
+        mDb.addToCategory(mContext, "smb://nas/other.mkv", "Code");
+        mDb.link(mContext, id("Git"), id("Code"), false);
+        mDb.addToCategory(mContext, B, "Java");
+        mDb.refuse(mContext, Collections.singletonMap(C, Collections.singletonList(id("Git"))));
+        Map<String, Long> suggested = new HashMap<>();
+        for (String path : Arrays.asList(A, B, C)) suggested.put(path, id("Git"));
+        suggested.put("smb://nas/gone.mkv", 9999L);
+        assertEquals("only A", 1, mDb.addAutomatic(mContext, suggested));
+        assertEquals("with the linked one", set("Git", "Code"), categoryNames(A));
+        assertEquals(set("Java"), categoryNames(B));
+        assertEquals(set(), categoryNames(C));
+        assertEquals(set(), categoryNames("smb://nas/gone.mkv"));
+        Map<String, List<Long>> automatic = mDb.getAutomatic(mContext);
+        assertEquals(set(A), automatic.keySet());
+        assertEquals(new HashSet<>(Arrays.asList(id("Git"), id("Code"))), new HashSet<>(automatic.get(A)));
+    }
+
+    @Test
+    public void aLinkKeepsAutomaticCategoriesApartFromTheUsers() {
+        mDb.addToCategory(mContext, B, "Git");
+        mDb.addToCategory(mContext, "smb://nas/other.mkv", "Code");
+        mDb.addAutomatic(mContext, automatic(A, id("Git")));
+        mDb.link(mContext, id("Git"), id("Code"), false);
+        assertEquals(set("Git", "Code"), categoryNames(A));
+        assertEquals(set("Git", "Code"), categoryNames(B));
+        assertEquals("both are automatic for A, none for B", set(A), mDb.getAutomatic(mContext).keySet());
+        assertEquals(2, mDb.getAutomatic(mContext).get(A).size());
+        // once the user gives A the first one, the linked one is the user's too
+        mDb.addToCategory(mContext, A, "Git");
+        assertTrue(mDb.getAutomatic(mContext).isEmpty());
+    }
+
+    @Test
+    public void aCategoryARuleGaveStaysTheRulesNextToAnAutomaticLink() {
+        mDb.addToCategory(mContext, B, "Git");
+        mDb.addToCategory(mContext, B, "Code");
+        mDb.addAutomatic(mContext, automatic(A, id("Git")));
+        mDb.addNameMatches(mContext, Collections.singletonMap(id("Code"), Collections.singletonList(A)));
+        mDb.link(mContext, id("Git"), id("Code"), false);
+        assertEquals(Collections.singletonList(A), mDb.getRulePaths(mContext, id("Code")));
+    }
+
+    @Test
+    public void keptAutomaticCategoriesAreTheUsers() {
+        mDb.addToCategory(mContext, B, "Git");
+        mDb.addAutomatic(mContext, automatic(A, id("Git")));
+        String state = mDb.getTagsState(mContext);
+        mDb.keepAutomatic(mContext, Collections.singletonList(A));
+        assertTrue(mDb.getAutomatic(mContext).isEmpty());
+        assertEquals(set("Git"), categoryNames(A));
+        assertFalse("what the suggestions are made from changed", state.equals(mDb.getTagsState(mContext)));
+    }
+
+    @Test
+    public void removedAutomaticCategoriesAreNotGivenAgain() {
+        mDb.addToCategory(mContext, B, "Git");
+        mDb.addAutomatic(mContext, automatic(A, id("Git")));
+        mDb.removeAutomatic(mContext, Arrays.asList(A, B));
+        assertEquals(set(), categoryNames(A));
+        assertEquals("the user's stay", set("Git"), categoryNames(B));
+        assertEquals(0, mDb.addAutomatic(mContext, automatic(A, id("Git"))));
+        assertEquals(set(A), mDb.getRefused(mContext).keySet());
+    }
+
+    @Test
+    public void whatBecomesOfAutomaticCategoriesCanBeTakenBack() {
+        mDb.addToCategory(mContext, B, "Git");
+        mDb.addAutomatic(mContext, automatic(A, id("Git")));
+        mDb.undo(mContext, mDb.keepAutomatic(mContext, Arrays.asList(A, B)));
+        assertEquals("to check again, only A", set(A), mDb.getAutomatic(mContext).keySet());
+        mDb.undo(mContext, mDb.removeAutomatic(mContext, Arrays.asList(A, B)));
+        assertEquals(set(A), mDb.getAutomatic(mContext).keySet());
+        assertTrue(mDb.getRefused(mContext).isEmpty());
+        assertEquals(set("Git"), categoryNames(B));
+    }
+
+    @Test
+    public void manyVideosAtOnce() {
+        List<String> many = new ArrayList<>();
+        Map<String, Long> suggested = new HashMap<>();
+        mDb.addToCategory(mContext, B, "Git");
+        for (int i = 0; i < 1500; i++) {
+            many.add("smb://nas/many/" + i + ".mkv");
+            suggested.put(many.get(i), id("Git"));
+        }
+        VideoTagsDb.Undo undo = mDb.give(mContext, many, id("Git"));
+        assertEquals(1501, inCategory(id("Git")).size());
+        mDb.undo(mContext, undo);
+        assertEquals(set(B), inCategory(id("Git")));
+        assertEquals(1500, mDb.addAutomatic(mContext, suggested));
+        mDb.removeAutomatic(mContext, many);
+        assertEquals(set(B), inCategory(id("Git")));
     }
 }

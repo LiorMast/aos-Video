@@ -23,7 +23,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 /**
  * Finds the library videos most like one of them, by their categories, the words of their file names and
@@ -37,7 +36,6 @@ public final class RecommendationIndex {
     private static final int COMMON_WORD_VIDEOS = 50;
     private static final double COMMON_WORD_SHARE = 0.05;
     private static final int MIN_WORD_LETTERS = 3;
-    private static final Pattern NUMBERS = Pattern.compile("\\p{N}+");
 
     // the parts of categories and names in what makes videos a group (VideoGroups)
     private static final double GROUP_CATEGORIES = 0.6;
@@ -95,7 +93,7 @@ public final class RecommendationIndex {
             words.add(words(video.path));
         }
         mCategories = new FeatureTable<>(categories, Integer.MAX_VALUE);
-        mWords = new FeatureTable<>(words, (int) Math.max(COMMON_WORD_VIDEOS, mIds.length * COMMON_WORD_SHARE));
+        mWords = wordTable(words);
     }
 
     public int size() {
@@ -163,15 +161,37 @@ public final class RecommendationIndex {
         return new SparseVector(features, values);
     }
 
+    /** @return the words of the videos, without the ones that too many have */
+    static FeatureTable<String> wordTable(List<Set<String>> words) {
+        return new FeatureTable<>(words, (int) Math.max(COMMON_WORD_VIDEOS, words.size() * COMMON_WORD_SHARE));
+    }
+
     /** @return the words of the file name, stemmed (CategoryNameMatcher.stem), without numbers nor extension */
-    private static Set<String> words(String path) {
+    static Set<String> words(String path) {
         String name = CategoryNameMatcher.displayFileName(path);
         int extension = name.lastIndexOf('.');
         if (extension > 0) name = name.substring(0, extension);
         Set<String> words = new LinkedHashSet<>();
-        for (String word : CategoryNameMatcher.wordsKey(NUMBERS.matcher(name).replaceAll(" ")).split(" "))
+        for (String word : CategoryNameMatcher.wordsKey(withoutNumbers(name)).split(" "))
             if (word.length() >= MIN_WORD_LETTERS) words.add(word);
         return words;
+    }
+
+    // no regular expression: Android takes seconds to start one for each video of a large library
+    private static String withoutNumbers(String name) {
+        StringBuilder rest = new StringBuilder(name.length());
+        for (int i = 0; i < name.length(); ) {
+            int c = name.codePointAt(i);
+            rest.appendCodePoint(isNumber(c) ? ' ' : c);
+            i += Character.charCount(c);
+        }
+        return rest.toString();
+    }
+
+    /** @return whether it is a digit or another number, e.g. a Roman one or a fraction */
+    static boolean isNumber(int c) {
+        int type = Character.getType(c);
+        return type == Character.DECIMAL_DIGIT_NUMBER || type == Character.LETTER_NUMBER || type == Character.OTHER_NUMBER;
     }
 
     // a number that looks random but is always the same for the two ids (the end of SplitMix64)

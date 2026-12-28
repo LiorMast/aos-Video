@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Suggested categories page: a group of videos that are alike (ReviewGroupsAdapter) -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="@dimen/video_info_margin_simple">
+
+    <!-- how many are ticked; ticks all or none -->
+    <CheckBox
+        android:id="@+id/title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/video_info_margin_half"
+        android:layout_marginEnd="@dimen/video_info_margin_half"
+        android:minHeight="48dp"
+        android:textAppearance="?android:attr/textAppearanceSmall" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/videos"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/video_info_margin_half"
+        android:paddingEnd="@dimen/video_info_margin_half" />
+
+    <!-- Chip requires a MaterialComponents theme; the app themes are AppCompat -->
+    <com.google.android.material.chip.ChipGroup
+        android:id="@+id/pills"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="@dimen/video_info_margin_simple"
+        android:paddingEnd="@dimen/video_info_margin_simple"
+        android:theme="@style/Theme.MaterialComponents.Bridge"
+        app:chipSpacingHorizontal="@dimen/video_info_margin_quarter" />
+</LinearLayout>
