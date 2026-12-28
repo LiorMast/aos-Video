@@ -117,6 +117,7 @@ public class BrowserByVideoLibrary extends BrowserByVideoSelection {
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         View content = super.onCreateView(inflater, container, savedInstanceState);
         mFilterDrawer = VideoTagsFilterDrawer.wrap(this, content, mFilter, this::onFilterChanged);
+        mFilterDrawer.showDateAdded();
         return mFilterDrawer.getView();
     }
 
@@ -149,6 +150,16 @@ public class BrowserByVideoLibrary extends BrowserByVideoSelection {
         if (!isAdded()) return;
         LoaderManager.getInstance(this).restartLoader(0, null, this);
         VideoTagsFilterDrawer.showSummary(this, mFilter.summary(requireContext()));
+    }
+
+    @Override
+    protected boolean selectsOnLongPress() {
+        return true;
+    }
+
+    @Override
+    public void onVideoTagsChanged() {
+        if (mFilter.isActive()) onFilterChanged();
     }
 
     @Override

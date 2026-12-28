@@ -23,6 +23,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
 
@@ -31,9 +32,11 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SwitchCompat;
+import androidx.core.util.Pair;
 import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.preference.PreferenceManager;
 
 import com.archos.mediacenter.video.R;
@@ -42,15 +45,21 @@ import com.archos.mediacenter.video.utils.CategoryPills;
 import com.archos.mediacenter.video.utils.VideoCategoriesActivity;
 import com.archos.mediacenter.video.utils.VideoTagsDb;
 import com.archos.mediacenter.video.utils.VideoTagsFilter;
+import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.datepicker.CalendarConstraints;
+import com.google.android.material.datepicker.DateValidatorPointBackward;
+import com.google.android.material.datepicker.MaterialDatePicker;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The filter drawer of a page showing videos (a library, a folder), opened from its right edge or its
  * filter icon: liked only, the videos in every one of the chosen categories, or the ones in no category
- * (VideoTagsFilter), applied as soon as they are chosen. The categories applied are remembered as the
+ * (VideoTagsFilter), and in a library the ones added between two days, applied as soon as they are chosen. The categories applied are remembered as the
  * recent ones when the drawer closes, and shown first.
  */
 public final class VideoTagsFilterDrawer {
@@ -64,8 +73,10 @@ public final class VideoTagsFilterDrawer {
     private static final String PREF_RECENT_CATEGORIES = "video_tags_recent_categories";
     private static final int MAX_RECENT_CATEGORIES = 6;
     // the panel's width, unless that is more than this share of the page
-    private static final int PANEL_WIDTH_DP = 320;
-    private static final float MAX_PANEL_SHARE = 0.85f;
+    private static final int PANEL_WIDTH_DP = 440;
+    private static final float MAX_PANEL_SHARE = 0.9f;
+    // the date picker, among the fragments of the page
+    private static final String DATE_PICKER = "video_tags_date_picker";
 
     private final Fragment mHost;
     private final VideoTagsFilter mFilter;
@@ -74,6 +85,8 @@ public final class VideoTagsFilterDrawer {
     private final View mPanel;
     private final SwitchCompat mLikedOnly;
     private final SwitchCompat mUncategorized;
+    private final Button mAddedRange;
+    private final View mAddedClear;
     private final TextView mNoCategories;
     private final EditText mSearch;
     private final TextView mNoMatch;
@@ -109,6 +122,8 @@ public final class VideoTagsFilterDrawer {
 
         mLikedOnly = mPanel.findViewById(R.id.filter_liked_only);
         mUncategorized = mPanel.findViewById(R.id.filter_uncategorized);
+        mAddedRange = mPanel.findViewById(R.id.filter_added_range);
+        mAddedClear = mPanel.findViewById(R.id.filter_added_clear);
         mNoCategories = mPanel.findViewById(R.id.filter_no_categories);
         mSearch = mPanel.findViewById(R.id.filter_search);
         mNoMatch = mPanel.findViewById(R.id.filter_no_match);
@@ -124,6 +139,11 @@ public final class VideoTagsFilterDrawer {
         mUncategorized.setOnCheckedChangeListener((b, checked) -> {
             if (mBinding) return;
             mFilter.setUncategorized(checked);
+            changed();
+        });
+        mAddedRange.setOnClickListener(v -> pickAddedDays());
+        mAddedClear.setOnClickListener(v -> {
+            mFilter.setAdded(null, null);
             changed();
         });
         mSearch.addTextChangedListener(new TextWatcher() {
@@ -186,6 +206,49 @@ public final class VideoTagsFilterDrawer {
         return mDrawer;
     }
 
+    /** Offers the days the videos were added to the library too: for a page that only shows videos of the library. */
+    public void showDateAdded() {
+        mPanel.findViewById(R.id.filter_added).setVisibility(View.VISIBLE);
+        // a picker left open when the device was turned lost its listener
+        Fragment picker = mHost.getChildFragmentManager().findFragmentByTag(DATE_PICKER);
+        if (picker instanceof MaterialDatePicker) listenTo((MaterialDatePicker<?>) picker);
+    }
+
+    private void pickAddedDays() {
+        FragmentManager fragments = mHost.getChildFragmentManager();
+        if (fragments.isStateSaved() || fragments.findFragmentByTag(DATE_PICKER) != null) return;
+        long today = MaterialDatePicker.todayInUtcMilliseconds();
+        MaterialDatePicker.Builder<Pair<Long, Long>> builder = MaterialDatePicker.Builder.dateRangePicker()
+                .setTheme(R.style.VideoTagsDatePickerTheme)
+                .setTitleText(R.string.video_tags_added)
+                .setCalendarConstraints(new CalendarConstraints.Builder()
+                        .setEnd(today)
+                        .setValidator(DateValidatorPointBackward.now())
+                        .build());
+        if (mFilter.getAddedFirst() != null)
+            builder.setSelection(new Pair<>(toUtcMillis(mFilter.getAddedFirst()), toUtcMillis(mFilter.getAddedLast())));
+        MaterialDatePicker<Pair<Long, Long>> picker = builder.build();
+        listenTo(picker);
+        picker.show(fragments, DATE_PICKER);
+    }
+
+    private void listenTo(MaterialDatePicker<?> picker) {
+        picker.addOnPositiveButtonClickListener(days -> {
+            Pair<?, ?> range = (Pair<?, ?>) days;
+            mFilter.setAdded(fromUtcMillis((Long) range.first), fromUtcMillis((Long) range.second));
+            changed();
+        });
+    }
+
+    // the picker gives and takes a day as its midnight in UTC, whatever the time zone
+    private static long toUtcMillis(LocalDate day) {
+        return TimeUnit.DAYS.toMillis(day.toEpochDay());
+    }
+
+    private static LocalDate fromUtcMillis(long millis) {
+        return LocalDate.ofEpochDay(TimeUnit.MILLISECONDS.toDays(millis));
+    }
+
     public void open() {
         refresh();
         mDrawer.openDrawer(GravityCompat.END);
@@ -229,6 +292,9 @@ public final class VideoTagsFilterDrawer {
         mLikedOnly.setChecked(mFilter.isLikedOnly());
         mUncategorized.setChecked(mFilter.isUncategorized());
         mBinding = false;
+        String added = mFilter.addedLabel(mPanel.getContext());
+        mAddedRange.setText(added != null ? added : mPanel.getContext().getString(R.string.video_tags_added_any));
+        mAddedClear.setVisibility(added != null ? View.VISIBLE : View.GONE);
         boolean none = mAll.isEmpty();
         mNoCategories.setVisibility(none ? View.VISIBLE : View.GONE);
         mSearch.setVisibility(none ? View.GONE : View.VISIBLE);
@@ -237,7 +303,8 @@ public final class VideoTagsFilterDrawer {
 
     /**
      * Pills of the categories whose name contains the search text: solid white with a minus if chosen,
-     * white outline with a plus otherwise. The recent ones come first in their own row.
+     * white outline with a plus otherwise. The recent ones come first in their own row. A long press
+     * opens the category's settings.
      */
     private void fillPills() {
         String query = mSearch.getText().toString();
@@ -255,11 +322,12 @@ public final class VideoTagsFilterDrawer {
     private void addPill(ChipGroup group, VideoTagsDb.Category category, String query) {
         if (!CategoryNameMatcher.nameContains(category.name, query)) return;
         final boolean in = mFilter.hasCategory(category.id);
-        CategoryPills.add(group, category.name, in,
+        Chip pill = CategoryPills.add(group, category.name, in,
                 mHost.getString(in ? R.string.video_tags_pill_remove : R.string.video_tags_pill_add, category.name), v -> {
                     mFilter.toggleCategory(category.id);
                     changed();
                 });
+        CategoryPills.openSettingsOnLongPress(pill, category.id);
     }
 
     // registered once the page's view exists, after the activity's callback: it comes first

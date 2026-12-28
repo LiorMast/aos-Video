@@ -52,4 +52,16 @@ public final class CategoryPills {
         group.addView(pill);
         return pill;
     }
+
+    /**
+     * A long press opens the category's settings over the page (VideoCategoriesActivity.forCategory). The
+     * page only pauses: it picks up a rename or a deletion in its onResume.
+     */
+    public static void openSettingsOnLongPress(View pill, long categoryId) {
+        pill.setOnLongClickListener(v -> {
+            Context context = v.getContext();
+            context.startActivity(VideoCategoriesActivity.forCategory(context, categoryId));
+            return true;
+        });
+    }
 }

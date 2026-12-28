@@ -43,6 +43,13 @@
     <string name="play_selection">Play</string>
     <!-- Context menu item -->
     <string name="multiple_selection">Multiple selection</string>
+    <!-- Multiple selection: button ticking every video of the list -->
+    <string name="select_all">Select all</string>
+    <!-- Multiple selection: toggle ticking every video between two taps -->
+    <string name="select_range">Select a range</string>
+    <!-- Multiple selection, while that toggle is on: what to do next -->
+    <string name="select_range_first">Tap the first video</string>
+    <string name="select_range_last">Tap the last video</string>
     <!-- Context menu item -->
     <string name="play_from_beginning">Play from beginning</string>
     <!-- Dialog box button -->
@@ -778,6 +785,25 @@
     <string name="video_tags_pill_add">Add %1$s</string>
     <!-- Edit categories dialog, spoken description of the pill of a category the video is in (tap to remove it). %1$s is the category name -->
     <string name="video_tags_pill_remove">Remove %1$s</string>
+    <!-- Edit categories dialog of several videos: a category only some of them have. %1$s is its name, %2$d how many have it, %3$d how many videos there are -->
+    <string name="video_tags_pill_some">%1$s · %2$d/%3$d</string>
+    <!-- Title of the edit categories dialog of the videos ticked in a list -->
+    <plurals name="video_tags_categories_of">
+        <item quantity="one">Categories of %d video</item>
+        <item quantity="other">Categories of %d videos</item>
+    </plurals>
+    <!-- Under that title: how many of the videos aren't in the library -->
+    <plurals name="video_tags_adds_to_library">
+        <item quantity="one">%d of them isn\'t in the library yet: applying a category adds it.</item>
+        <item quantity="other">%d of them aren\'t in the library yet: applying a category adds them.</item>
+    </plurals>
+    <!-- Under that title: how many of the ticked videos can't have categories -->
+    <plurals name="video_tags_left_out">
+        <item quantity="one">%d more video can\'t be added to the library and is left out.</item>
+        <item quantity="other">%d more videos can\'t be added to the library and are left out.</item>
+    </plurals>
+    <!-- Shown instead of that dialog when none of the ticked videos can have categories -->
+    <string name="video_tags_none_taggable">These videos can\'t be added to the library, so they can\'t have categories.</string>
     <!-- New category dialog: explains that library videos whose file name contains the category name (as whole words, in any of their forms: "sitting" for "sit") are put in it automatically -->
     <string name="video_tags_new_category_hint">Videos whose file name contains this name, or another form of it (sitting for sit), get it too.</string>
     <!-- Drawer entry and page title: the videos that are liked or in a category -->
@@ -786,9 +812,14 @@
     <string name="video_tags_liked_title">Liked videos</string>
     <!-- Liked & categories page: toolbar toggle to show only the liked videos -->
     <string name="video_tags_liked_only">Liked only</string>
-    <!-- Liked & categories page: toolbar button and dialog title to pick the categories to show -->
-    <string name="video_tags_filter">Filter by category</string>
-    <!-- Filter by category dialog: show all categories again -->
+    <!-- Library and folder pages: toolbar button opening the filter drawer (liked, categories, dates added), and its title -->
+    <string name="video_tags_filter">Filter videos</string>
+    <!-- Filter drawer of a library: title above the button choosing the days the videos were added to the library -->
+    <string name="video_tags_added">Added to the library</string>
+    <!-- Filter drawer of a library: the button's text when no days are chosen -->
+    <string name="video_tags_added_any">Any time</string>
+    <!-- Subtitle of a library page showing only the videos added between two days. %1$s is the days, "Dec 1 – 24, 2026" -->
+    <string name="video_tags_added_summary">Added %1$s</string>
     <!-- Category settings: the player the category opens its videos with. %1$s is its name -->
     <string name="video_tags_player_summary">Default player: %1$s</string>
     <string name="video_tags_player_title">Default player</string>
@@ -815,7 +846,7 @@
     <!-- Category settings screen: explanation above the list of categories -->
     <string name="video_tags_settings_hint">Tap a category to rename it, link it to others, attach file name strings or regular expressions to it, or delete it.</string>
     <!-- Category settings screen: shown when there is no category -->
-    <string name="video_tags_no_categories">No categories yet. Add them from the details page of a video.</string>
+    <string name="video_tags_no_categories">No categories yet. Add them from the details page of a video, or by selecting several videos in a list.</string>
     <!-- Category settings screen: number of videos in a category -->
     <plurals name="video_tags_video_count">
         <item quantity="one">%d video</item>
@@ -962,6 +993,45 @@
     <string name="video_library_delete_title">Delete “%1$s”?</string>
     <!-- Library edit screen: what deleting a library does -->
     <string name="video_library_delete_message">The library goes. The videos and their folders stay where they are.</string>
+
+    <!-- Preferences: opens the settings of the lock that closes the app on a schedule or for a while; also their title -->
+    <string name="app_lock">App lock</string>
+    <string name="app_lock_summary">Lock Nova on a schedule or for a while. Unlocking it early takes many taps.</string>
+    <!-- Lock screen title -->
+    <string name="app_lock_locked">Nova is locked</string>
+    <!-- Lock screen: when the lock ends. %1$s is a time, with its day if it is not today -->
+    <string name="app_lock_until">Until %1$s</string>
+    <!-- Lock screen, on the button to tap, under the number of taps left -->
+    <plurals name="app_lock_taps_left">
+        <item quantity="one">tap left</item>
+        <item quantity="other">taps left</item>
+    </plurals>
+    <!-- Lock screen: taps done out of the taps required -->
+    <string name="app_lock_progress">%1$s of %2$s</string>
+    <!-- App lock settings: number of taps that unlock the app early -->
+    <string name="app_lock_taps_required">Taps to unlock</string>
+    <!-- App lock settings: the smallest and the largest number of taps -->
+    <string name="app_lock_taps_bounds">From %1$s to %2$s taps</string>
+    <!-- App lock settings: locks the app at once, for a duration that is asked for -->
+    <string name="app_lock_now">Lock now…</string>
+    <string name="app_lock_now_summary">For a duration you choose</string>
+    <string name="app_lock_days">Days</string>
+    <string name="app_lock_hours">Hours</string>
+    <string name="app_lock_minutes">Minutes</string>
+    <!-- App lock settings: title of the list of time ranges during which the app is locked -->
+    <string name="app_lock_schedule">Schedule</string>
+    <string name="app_lock_add_range">Add a time range…</string>
+    <string name="app_lock_range">Time range</string>
+    <!-- App lock settings, buttons of a time range: the times it starts and ends at -->
+    <string name="app_lock_from">From %1$s</string>
+    <string name="app_lock_to">To %1$s</string>
+    <!-- App lock settings: from a day to another (Mon to Fri), or from a time to another (22:00 to 07:00) -->
+    <string name="app_lock_span">%1$s to %2$s</string>
+    <string name="app_lock_every_day">Every day</string>
+    <!-- App lock settings: asks before locking the app at once. %1$s is when the lock ends, %2$s the number of taps -->
+    <string name="app_lock_confirm_title">Lock Nova now?</string>
+    <string name="app_lock_confirm_message">Nova will be locked until %1$s. Unlocking it early takes %2$s taps.</string>
+    <string name="app_lock_confirm_yes">Lock</string>
 
     <string name="dec_choice_title">Choose decoder</string>
     <string name="dec_choice_summary">Advanced preference, may break video decoding.</string>

@@ -20,9 +20,11 @@ import android.database.sqlite.SQLiteConstraintException;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.database.sqlite.SQLiteStatement;
+import android.text.TextUtils;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -68,6 +70,9 @@ public enum VideoTagsDb {
     // the libraries made on the Libraries page, and their locations in the order they were added
     private static final String LIBRARIES = "libraries";
     private static final String LIBRARY_LOCATIONS = "library_locations";
+
+    // SQLite of old Android releases accepts 999 arguments at most
+    static final int PATHS_PER_QUERY = 500;
 
     public static final class Category {
         public final long id;
@@ -158,6 +163,24 @@ public enum VideoTagsDb {
         return counts;
     }
 
+    /** @return how many of these videos each category has, by category id, without the categories that have none */
+    public synchronized Map<Long, Integer> getVideoCounts(Context context, Collection<String> paths) {
+        Map<Long, Integer> counts = new HashMap<>();
+        List<String> all = new ArrayList<>(paths);
+        for (int start = 0; start < all.size(); start += PATHS_PER_QUERY) {
+            List<String> chunk = all.subList(start, Math.min(all.size(), start + PATHS_PER_QUERY));
+            try (Cursor c = db(context).rawQuery("SELECT category_id, COUNT(*) FROM " + VIDEO_CATEGORIES + " WHERE path IN ("
+                    + TextUtils.join(",", Collections.nCopies(chunk.size(), "?")) + ") GROUP BY category_id",
+                    chunk.toArray(new String[0]))) {
+                while (c.moveToNext()) {
+                    Integer before = counts.get(c.getLong(0));
+                    counts.put(c.getLong(0), (before == null ? 0 : before) + c.getInt(1));
+                }
+            }
+        }
+        return counts;
+    }
+
     /** Removes the category from every video; the file name rule stops with it. */
     public synchronized void deleteCategory(Context context, long categoryId) {
         SQLiteDatabase db = db(context);
@@ -211,18 +234,27 @@ public enum VideoTagsDb {
         db(context).update(CATEGORIES, values, "_id = ?", new String[]{String.valueOf(categoryId)});
     }
 
-    /**
-     * Puts the video in the category of that name, creating the category if needed (names are
-     * compared without case, around trimmed spaces), and in the categories it is linked to, following
-     * the links on (even the ones the user had taken off the video: adding one adds the others).
-     * @return the category, or null if the name is blank
-     */
+    /** Puts one video in the category, see the other addToCategory. */
     public synchronized Category addToCategory(Context context, String path, String name) {
+        return addToCategory(context, Collections.singletonList(path), name);
+    }
+
+    /**
+     * Puts the videos in the category of that name, creating the category if needed (names are
+     * compared without case, around trimmed spaces), and in the categories it is linked to, following
+     * the links on (even the ones the user had taken off the videos: adding one adds the others).
+     * @return the category, or null if the name is blank or there is no video
+     */
+    public synchronized Category addToCategory(Context context, Collection<String> paths, String name) {
         String trimmed = name == null ? "" : name.trim();
-        if (trimmed.isEmpty()) return null;
+        if (trimmed.isEmpty() || paths.isEmpty()) return null;
         SQLiteDatabase db = db(context);
         db.beginTransaction();
-        try {
+        // by_rule 0: the user's choice, even where a file name rule had put it already
+        try (SQLiteStatement tag = db.compileStatement("INSERT OR REPLACE INTO " + VIDEO_CATEGORIES
+                + " (path, category_id, by_rule) VALUES (?, ?, 0)");
+             SQLiteStatement forgetExclusion = db.compileStatement("DELETE FROM " + EXCLUSIONS
+                     + " WHERE path = ? AND category_id = ?")) {
             ContentValues category = new ContentValues();
             category.put("name", trimmed);
             db.insertWithOnConflict(CATEGORIES, null, category, SQLiteDatabase.CONFLICT_IGNORE);
@@ -231,16 +263,17 @@ public enum VideoTagsDb {
                 if (!c.moveToFirst()) return null;
                 found = new Category(c.getLong(0), c.getString(1));
             }
-            ContentValues link = new ContentValues();
-            link.put("path", path);
-            link.put("category_id", found.id);
-            link.put("by_rule", 0); // the user's choice, even where a file name rule had put it already
-            db.insertWithOnConflict(VIDEO_CATEGORIES, null, link, SQLiteDatabase.CONFLICT_REPLACE);
-            db.delete(EXCLUSIONS, "path = ? AND category_id = ?", new String[]{path, String.valueOf(found.id)});
-            for (long linked : linkedFrom(db, found.id)) {
-                link.put("category_id", linked);
-                db.insertWithOnConflict(VIDEO_CATEGORIES, null, link, SQLiteDatabase.CONFLICT_REPLACE);
-                db.delete(EXCLUSIONS, "path = ? AND category_id = ?", new String[]{path, String.valueOf(linked)});
+            Set<Long> given = linkedFrom(db, found.id);
+            given.add(found.id);
+            for (String path : paths) {
+                for (long id : given) {
+                    tag.bindString(1, path);
+                    tag.bindLong(2, id);
+                    tag.executeInsert();
+                    forgetExclusion.bindString(1, path);
+                    forgetExclusion.bindLong(2, id);
+                    forgetExclusion.executeUpdateDelete();
+                }
             }
             db.setTransactionSuccessful();
             return found;
@@ -249,21 +282,31 @@ public enum VideoTagsDb {
         }
     }
 
+    /** Takes one video out of the category, see the other removeFromCategory. */
+    public synchronized void removeFromCategory(Context context, String path, long categoryId) {
+        removeFromCategory(context, Collections.singletonList(path), categoryId);
+    }
+
     /**
-     * Takes the video out of the category for good (the file name rule won't put it back), and
+     * Takes the videos out of the category for good (the file name rule won't put them back), and
      * removes the category if no video is left in it.
      */
-    public synchronized void removeFromCategory(Context context, String path, long categoryId) {
+    public synchronized void removeFromCategory(Context context, Collection<String> paths, long categoryId) {
         SQLiteDatabase db = db(context);
-        String id = String.valueOf(categoryId);
         db.beginTransaction();
-        try {
-            db.delete(VIDEO_CATEGORIES, "path = ? AND category_id = ?", new String[]{path, id});
-            ContentValues exclusion = new ContentValues();
-            exclusion.put("path", path);
-            exclusion.put("category_id", categoryId);
-            db.insertWithOnConflict(EXCLUSIONS, null, exclusion, SQLiteDatabase.CONFLICT_IGNORE);
-            deleteIfEmpty(db, id);
+        try (SQLiteStatement untag = db.compileStatement("DELETE FROM " + VIDEO_CATEGORIES
+                + " WHERE path = ? AND category_id = ?");
+             SQLiteStatement exclude = db.compileStatement("INSERT OR IGNORE INTO " + EXCLUSIONS
+                     + " (path, category_id) VALUES (?, ?)")) {
+            for (String path : paths) {
+                untag.bindString(1, path);
+                untag.bindLong(2, categoryId);
+                untag.executeUpdateDelete();
+                exclude.bindString(1, path);
+                exclude.bindLong(2, categoryId);
+                exclude.executeInsert();
+            }
+            deleteIfEmpty(db, String.valueOf(categoryId));
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();

@@ -9,6 +9,15 @@
     android:paddingTop="@dimen/video_info_margin_half"
     android:paddingEnd="?attr/dialogPreferredPadding">
 
+    <!-- not the dialog's own message: with one, pills filling the screen push the buttons out of it -->
+    <TextView
+        android:id="@+id/dialog_category_message"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingBottom="@dimen/video_info_margin_half"
+        android:textAppearance="?android:attr/textAppearanceSmall"
+        android:visibility="gone" />
+
     <EditText
         android:id="@+id/dialog_category_search"
         android:layout_width="match_parent"

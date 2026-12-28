@@ -20,6 +20,7 @@ import java.util.Locale;
 import android.content.Context;
 import android.database.Cursor;
 import android.util.SparseArray;
+import android.util.SparseLongArray;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CursorAdapter;
@@ -52,6 +53,9 @@ public abstract class PresenterAdapterByCursor extends CursorAdapter implements 
     protected final ThumbnailEngineVideo mThumbnailEngine;
     protected Context mContext;
     public static final String COVER_PATH = "cover";
+    // the ids read by position, until the cursor changes: with many ticked items the list view asks for
+    // theirs in any order, and a row out of the cursor's window runs the query again
+    private final SparseLongArray mIds = new SparseLongArray();
 
 
     public PresenterAdapterByCursor(Context context, Cursor c) {
@@ -62,6 +66,21 @@ public abstract class PresenterAdapterByCursor extends CursorAdapter implements 
         mThumbnailEngine = ThumbnailEngineVideo.getInstance(mContext);
         mIndexer = new SparseArray<String>();
         mPresenters = new HashMap<>();
+    }
+
+    @Override
+    public long getItemId(int position) {
+        int index = mIds.indexOfKey(position);
+        if (index >= 0) return mIds.valueAt(index);
+        long id = super.getItemId(position);
+        if (position < getCount()) mIds.put(position, id);
+        return id;
+    }
+
+    @Override
+    public Cursor swapCursor(Cursor newCursor) {
+        mIds.clear();
+        return super.swapCursor(newCursor);
     }
 
     public void setData(Cursor c) {

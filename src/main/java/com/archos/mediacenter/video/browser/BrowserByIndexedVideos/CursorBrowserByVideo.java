@@ -174,11 +174,7 @@ abstract public class CursorBrowserByVideo extends BrowserByVideoObjects impleme
 
     @Override
     public void onItemClick(AdapterView parent, View v, final int position, long id) {
-        if (!isItemClickable(position)||mMultiplePositionEnabled) {
-            if(mActionModeManager!=null)
-                mActionModeManager.invalidateActionBar();
-            return;
-        }
+        if (!isItemClickable(position) && !mMultiplePositionEnabled) return;
 
         super.onItemClick(parent, v, position, id);
 

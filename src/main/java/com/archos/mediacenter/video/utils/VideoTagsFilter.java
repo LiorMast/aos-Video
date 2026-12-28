@@ -17,10 +17,13 @@ import android.database.Cursor;
 import android.os.Bundle;
 import android.provider.BaseColumns;
 import android.text.TextUtils;
+import android.text.format.DateUtils;
 
 import com.archos.mediacenter.video.R;
 import com.archos.mediaprovider.video.VideoStore;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -31,7 +34,8 @@ import java.util.Set;
  * What the filter drawer of a library or folder page keeps (VideoTagsFilterDrawer): only the liked
  * videos, only the videos in every one of some categories, or only the videos in no category. Only
  * library videos can be liked or put in a category (VideoTagsDb), so a file the media library doesn't
- * have never matches an active filter.
+ * have never matches an active filter. A library page can also keep only the videos added to the media
+ * library between two days, which librarySelection applies and the matcher of the folder pages does not.
  */
 public final class VideoTagsFilter {
 
@@ -39,13 +43,16 @@ public final class VideoTagsFilter {
     private static final String KEY_UNCATEGORIZED = "video_tags_filter_uncategorized";
     private static final String KEY_CATEGORY_IDS = "video_tags_filter_category_ids";
 
-    // SQLite of old Android releases accepts 999 arguments at most
-    private static final int PATHS_PER_QUERY = 500;
+    private static final String KEY_ADDED_FIRST = "video_tags_filter_added_first";
+    private static final String KEY_ADDED_LAST = "video_tags_filter_added_last";
 
     private boolean mLikedOnly;
     // the library videos in no category, instead of the ones in the chosen categories (none then)
     private boolean mUncategorized;
     private final List<Long> mCategoryIds = new ArrayList<>();
+    // the days the videos were added on, both included, or both null for any day
+    private LocalDate mAddedFirst;
+    private LocalDate mAddedLast;
 
     public VideoTagsFilter() {
     }
@@ -54,6 +61,8 @@ public final class VideoTagsFilter {
         mLikedOnly = other.mLikedOnly;
         mUncategorized = other.mUncategorized;
         mCategoryIds.addAll(other.mCategoryIds);
+        mAddedFirst = other.mAddedFirst;
+        mAddedLast = other.mAddedLast;
     }
 
     /** @return the filter keeping the videos in that category */
@@ -64,7 +73,11 @@ public final class VideoTagsFilter {
     }
 
     public boolean isActive() {
-        return mLikedOnly || mUncategorized || !mCategoryIds.isEmpty();
+        return usesTags() || mAddedFirst != null;
+    }
+
+    private boolean usesTags() {
+        return mLikedOnly || usesCategories();
     }
 
     /** @return true when the categories decide (not only the likes): their file name rules should be applied first */
@@ -106,10 +119,37 @@ public final class VideoTagsFilter {
         mUncategorized = false;
     }
 
+    /** Keeps the videos added from the first day to the last one, both included, or with nulls, on any day. */
+    public void setAdded(LocalDate first, LocalDate last) {
+        mAddedFirst = first;
+        mAddedLast = last;
+    }
+
+    /** @return the first day the videos were added on, or null for any day */
+    public LocalDate getAddedFirst() {
+        return mAddedFirst;
+    }
+
+    /** @return the last day the videos were added on, or null for any day */
+    public LocalDate getAddedLast() {
+        return mAddedLast;
+    }
+
+    /** @return the days the videos were added on ("Dec 1 – 24, 2026"), or null for any day */
+    public String addedLabel(Context context) {
+        if (mAddedFirst == null) return null;
+        // noon in UTC: the same day whatever the device's time zone
+        long noon = 12 * DateUtils.HOUR_IN_MILLIS;
+        return DateUtils.formatDateRange(context, mAddedFirst.toEpochDay() * DateUtils.DAY_IN_MILLIS + noon,
+                mAddedLast.toEpochDay() * DateUtils.DAY_IN_MILLIS + noon + 1, DateUtils.FORMAT_SHOW_DATE
+                        | DateUtils.FORMAT_SHOW_YEAR | DateUtils.FORMAT_ABBREV_MONTH | DateUtils.FORMAT_UTC);
+    }
+
     public void clear() {
         mLikedOnly = false;
         mUncategorized = false;
         mCategoryIds.clear();
+        setAdded(null, null);
     }
 
     /** Puts the filter in the bundle (the state of a page, or the arguments of the page of a subfolder). */
@@ -119,6 +159,13 @@ public final class VideoTagsFilter {
         long[] ids = new long[mCategoryIds.size()];
         for (int i = 0; i < ids.length; i++) ids[i] = mCategoryIds.get(i);
         bundle.putLongArray(KEY_CATEGORY_IDS, ids);
+        if (mAddedFirst != null) {
+            bundle.putLong(KEY_ADDED_FIRST, mAddedFirst.toEpochDay());
+            bundle.putLong(KEY_ADDED_LAST, mAddedLast.toEpochDay());
+        } else {
+            bundle.remove(KEY_ADDED_FIRST);
+            bundle.remove(KEY_ADDED_LAST);
+        }
     }
 
     /** @return the filter of the bundle, or no filter if it has none */
@@ -129,6 +176,9 @@ public final class VideoTagsFilter {
         filter.mUncategorized = bundle.getBoolean(KEY_UNCATEGORIZED, false);
         long[] ids = bundle.getLongArray(KEY_CATEGORY_IDS);
         if (ids != null) for (long id : ids) if (!filter.mCategoryIds.contains(id)) filter.mCategoryIds.add(id);
+        if (bundle.containsKey(KEY_ADDED_FIRST) && bundle.containsKey(KEY_ADDED_LAST))
+            filter.setAdded(LocalDate.ofEpochDay(bundle.getLong(KEY_ADDED_FIRST)),
+                    LocalDate.ofEpochDay(bundle.getLong(KEY_ADDED_LAST)));
         return filter;
     }
 
@@ -143,12 +193,13 @@ public final class VideoTagsFilter {
     }
 
     /**
-     * @return what the filter keeps, for the subtitle of the page ("Liked only · trampling + toilet"), or
-     * null if it is off
+     * @return what the filter keeps, for the subtitle of the page ("Added Dec 1 – 24, 2026 · Liked only ·
+     * trampling + toilet"), or null if it is off
      */
     public String summary(Context context) {
         if (!isActive()) return null;
         List<String> parts = new ArrayList<>();
+        if (mAddedFirst != null) parts.add(context.getString(R.string.video_tags_added_summary, addedLabel(context)));
         if (mLikedOnly) parts.add(context.getString(R.string.video_tags_liked_only));
         if (mUncategorized) {
             parts.add(context.getString(R.string.video_tags_uncategorized));
@@ -209,6 +260,20 @@ public final class VideoTagsFilter {
      * to AND with the others of a query; not on the main thread
      */
     public String librarySelection(Context context) {
+        List<String> conditions = new ArrayList<>();
+        if (mAddedFirst != null) conditions.add(addedSelection(ZoneId.systemDefault()));
+        if (usesTags()) conditions.add(tagsSelection(context));
+        return TextUtils.join(" AND ", conditions);
+    }
+
+    /** @param zone the time zone the days are in */
+    String addedSelection(ZoneId zone) {
+        String added = VideoStore.MediaColumns.DATE_ADDED; // in seconds
+        return added + " >= " + mAddedFirst.atStartOfDay(zone).toEpochSecond()
+                + " AND " + added + " < " + mAddedLast.plusDays(1).atStartOfDay(zone).toEpochSecond();
+    }
+
+    private String tagsSelection(Context context) {
         VideoTagsDb db = VideoTagsDb.INSTANCE;
         String id = VideoStore.Video.VideoColumns._ID;
         if (!mUncategorized)
@@ -227,8 +292,8 @@ public final class VideoTagsFilter {
     static String libraryIds(Context context, Collection<String> paths) {
         List<String> remaining = new ArrayList<>(paths);
         StringBuilder ids = new StringBuilder();
-        for (int start = 0; start < remaining.size(); start += PATHS_PER_QUERY) {
-            List<String> chunk = remaining.subList(start, Math.min(remaining.size(), start + PATHS_PER_QUERY));
+        for (int start = 0; start < remaining.size(); start += VideoTagsDb.PATHS_PER_QUERY) {
+            List<String> chunk = remaining.subList(start, Math.min(remaining.size(), start + VideoTagsDb.PATHS_PER_QUERY));
             StringBuilder where = new StringBuilder(VideoStore.MediaColumns.DATA).append(" IN (");
             for (int i = 0; i < chunk.size(); i++) where.append(i == 0 ? "?" : ",?");
             where.append(')');

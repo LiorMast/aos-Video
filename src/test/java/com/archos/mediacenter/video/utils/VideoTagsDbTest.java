@@ -942,4 +942,57 @@ public class VideoTagsDbTest {
         assertEquals(1, mDb.link(mContext, 1L, id("Code"), false));
         assertEquals(new HashSet<>(Arrays.asList("Git", "Code")), categoryNames(GIT1));
     }
+
+    @Test
+    public void severalVideosAreAddedToACategoryTogether() {
+        mDb.addToCategory(mContext, A, "Git");
+        mDb.addToCategory(mContext, C, "Code");
+        mDb.link(mContext, id("Git"), id("Code"), false);
+        // a rule had given it to B, and the user had taken it off C
+        mDb.addNameMatches(mContext, Collections.singletonMap(id("Git"), Collections.singletonList(B)));
+        mDb.addToCategory(mContext, C, "Git");
+        mDb.removeFromCategory(mContext, C, id("Git"));
+
+        VideoTagsDb.Category git = mDb.addToCategory(mContext, Arrays.asList(A, B, C), " git ");
+        assertEquals("the category there is, whatever the case", id("Git"), git.id);
+        assertEquals(set(A, B, C), inCategory(git.id));
+        assertEquals("the linked category comes with it", set(A, B, C), inCategory(id("Code")));
+        assertTrue("the rule's tag is the user's now", mDb.getRulePaths(mContext, git.id).isEmpty());
+        mDb.addNameMatches(mContext, Collections.singletonMap(git.id, Collections.singletonList(C)));
+        assertTrue("the untick is forgotten", inCategory(git.id).contains(C));
+
+        assertNull("no name", mDb.addToCategory(mContext, Arrays.asList(A, B), "  "));
+        assertNull("no category without videos", mDb.addToCategory(mContext, Collections.<String>emptyList(), "New"));
+        assertFalse(names(mDb.getAllCategories(mContext)).contains("New"));
+    }
+
+    @Test
+    public void severalVideosAreTakenOutOfACategoryTogether() {
+        mDb.addToCategory(mContext, Arrays.asList(A, B, C), "Git");
+        long git = id("Git");
+        mDb.removeFromCategory(mContext, Arrays.asList(A, B), git);
+        assertEquals(set(C), inCategory(git));
+        mDb.addNameMatches(mContext, Collections.singletonMap(git, Arrays.asList(A, B)));
+        assertEquals("a rule does not give it back", set(C), inCategory(git));
+
+        mDb.removeFromCategory(mContext, Collections.singletonList(C), git);
+        assertTrue("the category goes with its last video", mDb.getAllCategories(mContext).isEmpty());
+    }
+
+    @Test
+    public void videoCountsAmongSomeVideos() {
+        mDb.addToCategory(mContext, Arrays.asList(A, B), "Git");
+        mDb.addToCategory(mContext, C, "Code");
+        java.util.Map<Long, Integer> counts = mDb.getVideoCounts(mContext, Arrays.asList(B, C));
+        assertEquals(Integer.valueOf(1), counts.get(id("Git")));
+        assertEquals(Integer.valueOf(1), counts.get(id("Code")));
+        assertNull("none of them is in it", mDb.getVideoCounts(mContext, Collections.singletonList(A)).get(id("Code")));
+        assertTrue(mDb.getVideoCounts(mContext, Collections.<String>emptyList()).isEmpty());
+
+        // more videos than old SQLite takes arguments
+        List<String> many = new ArrayList<>();
+        for (int i = 0; i < 1201; i++) many.add("smb://nas/many/" + i + ".mkv");
+        mDb.addToCategory(mContext, many, "Many");
+        assertEquals(Integer.valueOf(1201), mDb.getVideoCounts(mContext, many).get(id("Many")));
+    }
 }

@@ -22,7 +22,6 @@ import android.content.Intent;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import android.net.Uri;
-import android.os.Bundle;
 import android.view.ContextMenu;
 import android.view.ContextMenu.ContextMenuInfo;
 import android.view.MenuItem;
@@ -57,6 +56,7 @@ import com.archos.mediacenter.video.browser.presenter.VideoListPresenter;
 import com.archos.mediacenter.video.info.VideoInfoActivity;
 import com.archos.mediacenter.video.player.PlayerActivity;
 import com.archos.mediacenter.video.utils.CategoryPlayers;
+import com.archos.mediacenter.video.utils.DbUtils;
 import com.archos.mediacenter.video.utils.ExternalPlayerResultListener;
 import com.archos.mediacenter.video.utils.ExternalPlayerWithResultStarter;
 import com.archos.mediacenter.video.utils.PlayUtils;
@@ -204,10 +204,7 @@ public abstract class BrowserByVideoObjects extends Browser implements CommonPre
             menu.add(R.string.get_subtitles_on_drive).setOnMenuItemClickListener(
                     new OnMenuItemClickListener() {
                         public boolean onMenuItemClick(MenuItem item) {
-                            Intent intent = new Intent(Intent.ACTION_MAIN);
-                            intent.setClass(mContext, SubtitlesWizardActivity.class);
-                            intent.setData(video.getFileUri());
-                            activity.startActivity(intent);
+                            SubtitlesWizardActivity.start(activity, video.getFileUri());
                             return true;
                         }
                     });
@@ -293,10 +290,7 @@ public abstract class BrowserByVideoObjects extends Browser implements CommonPre
         } else if (index == R.string.video_browser_index_file) {
             VideoStore.requestIndexing(video.getFileUri(), getActivity());
         } else if (index == R.string.delete_resume) {
-            updateDbXml(info.position, UpdateDbXmlType.RESUME, -1);
-            if(Trakt.isTraktV2Enabled(getActivity(), mPreferences)){
-                new TraktService.Client(mContext, null, false).watchingStop(video.getId(), 0);
-            }
+            DbUtils.deleteResume(mContext, video);
         } else if (index == R.string.delete) {
             if (ArchosSettings.isDemoModeActive(getActivity())) {
                 getActivity().startService(
@@ -324,11 +318,7 @@ public abstract class BrowserByVideoObjects extends Browser implements CommonPre
             toCopy.add(video.getFileUri());
             startDownloadingVideo(toCopy);
         } else if (index == R.string.add_to_list) {
-            Bundle bundle = new Bundle();
-            bundle.putSerializable(ListDialog.EXTRA_VIDEO, video);
-            ListDialog dialog = new ListDialog();
-            dialog.setArguments(bundle);
-            dialog.show(getActivity().getSupportFragmentManager(), "list_dialog");
+            ListDialog.show(getActivity(), video);
         } else {
             ret = super.onContextItemSelected(item);
             log.error("onContextItemSelected: unexpected default case! {}", index);

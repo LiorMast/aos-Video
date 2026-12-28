@@ -290,6 +290,12 @@
             android:title="@string/hide_controls_on_pause"
             app:iconSpaceReserved="false"/>
 
+        <Preference
+            android:key="app_lock"
+            android:summary="@string/app_lock_summary"
+            android:title="@string/app_lock"
+            app:iconSpaceReserved="false"/>
+
         <ListPreference
             android:defaultValue="blue"
             android:dialogTitle="@string/theme_selection_title"

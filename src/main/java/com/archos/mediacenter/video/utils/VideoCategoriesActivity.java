@@ -14,6 +14,7 @@ package com.archos.mediacenter.video.utils;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -52,13 +53,17 @@ import java.util.concurrent.Executors;
 /**
  * Category settings: the categories with their number of videos, their links and their strings;
  * renaming them, linking them, attaching strings (plain or regular expressions, giving the category
- * or keeping it off) to them and deleting them.
+ * or keeping it off) to them and deleting them. Started with forCategory, only the dialog of one category
+ * (VideoCategoryDialogActivity, e.g. from a long press on a pill of the filter drawer).
  */
 public class VideoCategoriesActivity extends AppCompatActivity {
 
     // a one-way link and a two-way one, before the name of the linked category
     private static final String ONE_WAY = "→ ";
     private static final String TWO_WAY = "⇄ ";
+
+    // opens only the dialog of that category, over the page underneath (VideoCategoryDialogActivity)
+    private static final String EXTRA_CATEGORY_ID = "category_id";
 
     private RecyclerView mList;
     private TextView mEmpty;
@@ -74,6 +79,18 @@ public class VideoCategoriesActivity extends AppCompatActivity {
     private AlertDialog mSubDialog;
     // changes the strings and links one after the other, off the main thread (they go through the library)
     private final ExecutorService mWorker = Executors.newSingleThreadExecutor();
+
+    // one-category mode: the id of the category whose dialog is shown alone, else -1
+    private long mSingleId = -1;
+    private boolean mSingleShown;
+
+    /**
+     * @return the intent showing only the settings dialog of that category, over the page that starts it;
+     * closing the dialog goes back to that page
+     */
+    public static Intent forCategory(Context context, long categoryId) {
+        return new Intent(context, VideoCategoryDialogActivity.class).putExtra(EXTRA_CATEGORY_ID, categoryId);
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -113,12 +130,34 @@ public class VideoCategoriesActivity extends AppCompatActivity {
         });
         // the keyboard only comes when the search field is tapped
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+        mSingleId = getIntent().getLongExtra(EXTRA_CATEGORY_ID, -1);
+        // the list stays hidden: only the dialog shows, over the page underneath
+        if (mSingleId >= 0) findViewById(R.id.root).setVisibility(View.GONE);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         refresh();
+        if (mSingleId >= 0 && !mSingleShown) {
+            mSingleShown = true;
+            VideoTagsDb.Category category = find(mSingleId);
+            if (category == null) finish();
+            else showCategory(category);
+        }
+    }
+
+    /**
+     * In one-category mode, finishes once none of its dialogs is left (the dialogs are dismissed on onStop
+     * too, so that no invisible activity stays). Checked after the dismissal: deleting replaces the
+     * category's dialog with the confirmation, which must keep the activity.
+     */
+    private void finishIfDone() {
+        // a rotation dismisses them too, but the new activity (same token) shows the dialog again
+        if (mSingleId < 0 || isChangingConfigurations()) return;
+        getWindow().getDecorView().post(() -> {
+            if (mDialog == null && mSubDialog == null && !isFinishing() && !isDestroyed()) finish();
+        });
     }
 
     @Override
@@ -239,7 +278,10 @@ public class VideoCategoriesActivity extends AppCompatActivity {
                 .setView(content)
                 .setNeutralButton(R.string.video_tags_delete_category, (dialog, which) -> confirmDelete(category))
                 .setPositiveButton(android.R.string.ok, null)
-                .setOnDismissListener(dialog -> { if (mDialog == dialog) mDialog = null; })
+                .setOnDismissListener(dialog -> {
+                    if (mDialog == dialog) mDialog = null;
+                    finishIfDone();
+                })
                 .create();
         Runnable attach = () -> attachString(d, field, regex.isChecked(), except.isChecked());
         content.findViewById(R.id.dialog_category_add_string).setOnClickListener(v -> attach.run());
@@ -306,7 +348,10 @@ public class VideoCategoriesActivity extends AppCompatActivity {
                 .setView(content)
                 .setPositiveButton(android.R.string.ok, null) // set below, so that a refused name keeps the dialog
                 .setNegativeButton(android.R.string.cancel, null)
-                .setOnDismissListener(di -> { if (mSubDialog == di) mSubDialog = null; })
+                .setOnDismissListener(di -> {
+                    if (mSubDialog == di) mSubDialog = null;
+                    finishIfDone();
+                })
                 .create();
         dialog.setOnShowListener(di -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             final String name = field.getText().toString();
@@ -381,7 +426,10 @@ public class VideoCategoriesActivity extends AppCompatActivity {
                         });
                     }
                 })
-                .setOnDismissListener(dialog -> { if (mSubDialog == dialog) mSubDialog = null; })
+                .setOnDismissListener(dialog -> {
+                    if (mSubDialog == dialog) mSubDialog = null;
+                    finishIfDone();
+                })
                 .show();
     }
 
@@ -407,7 +455,10 @@ public class VideoCategoriesActivity extends AppCompatActivity {
                 .setTitle(getString(R.string.video_tags_link_title, category.name))
                 .setView(content)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setOnDismissListener(di -> { if (mSubDialog == di) mSubDialog = null; })
+                .setOnDismissListener(di -> {
+                    if (mSubDialog == di) mSubDialog = null;
+                    finishIfDone();
+                })
                 .create();
         final Context context = getApplicationContext();
         final Runnable fill = () -> {
@@ -546,7 +597,10 @@ public class VideoCategoriesActivity extends AppCompatActivity {
                     refresh();
                 })
                 .setNegativeButton(android.R.string.cancel, null)
-                .setOnDismissListener(dialog -> { if (mDialog == dialog) mDialog = null; })
+                .setOnDismissListener(dialog -> {
+                    if (mDialog == dialog) mDialog = null;
+                    finishIfDone();
+                })
                 .show();
     }
 

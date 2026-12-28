@@ -63,6 +63,8 @@ public class ExternalPlayerResultListener implements ExternalPlayerWithResultSta
     private IndexHelper mIndexHelper;
     private VideoDbInfo mVideoDbInfo;
     private int mDuration;
+    // the launch is a watch, counted once the video's library entry is known
+    private boolean mWatchCountPending;
 
     public static class ExternalPositionExtra{
         public static String VLC_JUSTPLAYER_ACTION_EXTRA_position = "position";
@@ -96,8 +98,11 @@ public class ExternalPlayerResultListener implements ExternalPlayerWithResultSta
             mTraktClient = null;
         //get video info, useful to save video state
         mIndexHelper = new IndexHelper(mContext, null, 0);
+        // every start by the user is a watch (see WatchCountTracker), whatever the player tells afterwards
+        mWatchCountPending = !PrivateMode.isActive();
         if(videoDbInfo!=null){
             mVideoDbInfo = videoDbInfo;
+            countWatch();
         }
         else {
             mIndexHelper.requestVideoDb(mContentUri, -1,
@@ -172,8 +177,6 @@ public class ExternalPlayerResultListener implements ExternalPlayerWithResultSta
                 }
                 TorrentObserverService.staticExitProcess();
                 TorrentObserverService.killProcess();
-                // an external player does not tell how long the video was played, only whether it finished
-                if (isFinished) mIndexHelper.incrementWatchCount(mVideoDbInfo.id);
                 if (isFinished) stopTrakt(100);
                 else stopTrakt(getPercentProgress(position));
             } else { // case already treated by return
@@ -215,6 +218,14 @@ public class ExternalPlayerResultListener implements ExternalPlayerWithResultSta
     @Override
     public void onVideoDb(VideoDbInfo info, VideoDbInfo remoteInfo) {
         mVideoDbInfo = info;
+        countWatch();
+    }
+
+    // only a library video has a watch count
+    private void countWatch() {
+        if (!mWatchCountPending || mVideoDbInfo == null || mVideoDbInfo.id < 0) return;
+        mWatchCountPending = false;
+        mIndexHelper.incrementWatchCount(mVideoDbInfo.id);
     }
 
     @Override

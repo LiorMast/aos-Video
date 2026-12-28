@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Background of the day buttons of a time range: filled when the day is chosen, under white text -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/lightblue800" android:state_checked="true" />
+    <item android:color="?android:attr/colorButtonNormal" />
+</selector>

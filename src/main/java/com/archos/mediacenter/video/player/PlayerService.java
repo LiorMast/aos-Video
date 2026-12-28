@@ -44,7 +44,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.widget.Toast;
 
 import androidx.annotation.Nullable;
@@ -208,8 +207,9 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
         // (which also runs when a continuing session is picked up again)
         private final WatchCountTracker watchCount = new WatchCountTracker();
 
-        private void reset(Uri newUri, String newLaunchGeneration) {
-            watchCount.reset();
+        /** @param userStarted false for a playback that follows the previous one by itself (next video, repeat) */
+        private void reset(Uri newUri, String newLaunchGeneration, boolean userStarted) {
+            watchCount.reset(userStarted);
             uri = newUri;
             launchGeneration = newLaunchGeneration;
             resumeCandidates.clear();
@@ -298,6 +298,8 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
     private static final String KEY_AUDIO_TRACK_FAVORITE_LANGUAGE = "favAudioLang";
     private static final String VIDEO_PLAYER_DEMO_MODE_EXTRA = "demo_mode";
     private boolean mForceSingleRepeatMode;
+    // while onCompletion starts the next video (or the same one again) by itself
+    private boolean mAutoAdvancing;
 
     public static final String PREFERENCE_LAST_TIME_VIDEO_PLAYED_UTC = "last_time_video_played_utc";
 
@@ -659,7 +661,7 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
         }
         if (!continuingSession) {
             ++mSourceRequestGeneration;
-            mPlaybackSession.reset(mUri, launchGeneration);
+            mPlaybackSession.reset(mUri, launchGeneration, !mAutoAdvancing);
         }
         PlaybackResumePolicy.StartupSource startupSource = PlaybackResumePolicy.chooseStartupSource(
                 continuingSession, sessionPosition, explicitPosition,
@@ -1233,7 +1235,7 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
                     mVideoInfo.lastTimePlayed = utcSeconds;
                     log.info("saveVideoStateIfReady: save bookmark at {} for videoId {}", mVideoInfo.lastTimePlayed, mVideoInfo.id);
                     mIndexHelper.writeVideoInfo(mVideoInfo, mNetworkBookmarksEnabled);
-                    countWatchIfDue(resumePosition);
+                    countWatchIfDue();
                     // disable periodic trakt save this should be done with pauseTrakt() anyway
                     //stopTrakt(); //this writes mVideoInfo.traktResume
                     // BootupRecommendationService is for before Android O otherwise TV channels are used
@@ -1251,14 +1253,12 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
 
     /**
      * Adds a watch to the video's watch count once this playback is worth one (see WatchCountTracker),
-     * and only once. Called whenever the video state is saved, so it follows the playback to its stop.
-     * Only a video that is in the library has a count; one that is not yet is counted once it is.
-     * @param positionMs where the playback is, or LAST_POSITION_END
+     * and only once. Called when the video plays and whenever its state is saved: only a video that is
+     * in the library has a count, and one that is not yet when it starts is counted once it is.
      */
-    private void countWatchIfDue(int positionMs) {
+    private void countWatchIfDue() {
         if (mVideoInfo == null || mVideoInfo.id == -1 || mIndexHelper == null || PrivateMode.isActive()) return;
-        if (mPlaybackSession.watchCount.shouldCount(mVideoInfo.duration, positionMs,
-                mPlaybackSession.completed, SystemClock.elapsedRealtime())) {
+        if (mPlaybackSession.watchCount.shouldCount()) {
             mPlaybackSession.watchCount.markCounted();
             mIndexHelper.incrementWatchCount(mVideoInfo.id);
             if (log.isDebugEnabled()) log.debug("countWatchIfDue: counted a watch of video {}", mVideoInfo.id);
@@ -1575,6 +1575,8 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
                     info.subtitleTrack = mVideoInfo.subtitleTrack;
                     info.audioTrack = mVideoInfo.audioTrack;
                     mVideoInfo = info;
+                    // indexed while it plays: its watch is counted now
+                    countWatchIfDue();
                     if (mPlayerFrontend != null)
                         mPlayerFrontend.setVideoInfo(mVideoInfo);
 
@@ -1627,6 +1629,8 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
             if (log.isDebugEnabled()) log.debug("setVideoInfo: setLastVideoPlayed");
             CustomApplication.setLastVideoPlayedId(mVideoInfo.id);
             CustomApplication.setLastVideoPlayedUri(mVideoInfo.uri);
+            // known once the video already plays, e.g. a network video whose info comes late
+            countWatchIfDue();
         }
         // Network metadata is a separate resume candidate; do not overwrite the local candidate
         // when the user chooses it.
@@ -1996,8 +2000,6 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
             updateNowPlayingState();
         }
         mPlaybackSession.completed = true;
-        // nothing plays after the end: the time until the player is stopped must not count as played
-        mPlaybackSession.watchCount.onPaused(SystemClock.elapsedRealtime());
         if (mNextUri != null) {
             if (log.isDebugEnabled()) log.debug("onCompletion: we have a new video {}", mNextUri);
             stopAndSaveVideoState();
@@ -2017,15 +2019,21 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
             mNextUri = null;
             mNextVideoId = -1;
             // Repeat-single legitimately starts the same URI, but it is still a new playback.
-            mPlaybackSession.reset(null, null);
-            onStart(mIntent);
+            mPlaybackSession.reset(null, null, false);
+            // started by itself, not by the user: no watch count for it
+            mAutoAdvancing = true;
+            try {
+                onStart(mIntent);
+            } finally {
+                mAutoAdvancing = false;
+            }
             // onStart() cleared the flag; mark that this episode was auto-advanced into, so recap
             // auto-skip may apply (it additionally requires PLAYMODE_BINGE).
             mArrivedViaBingeTransition = true;
         } else {
             if (log.isDebugEnabled()) log.debug("onCompletion: we have no new video after {} mVideoInfo.id {}", mVideoId, mVideoInfo.id);
             // the frontends do not all save the state when the video ends (the floating player does not)
-            countWatchIfDue(LAST_POSITION_END);
+            countWatchIfDue();
             if(mPlayerFrontend!=null) {
                 mPlayerFrontend.onEnd();
             }
@@ -2078,7 +2086,8 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
     public void onPlay(int state) {
         if (log.isDebugEnabled()) log.debug("onPlay");
         mPlayerState = PlayerState.PLAYING;
-        mPlaybackSession.watchCount.onPlaying(SystemClock.elapsedRealtime());
+        mPlaybackSession.watchCount.onPlaying();
+        countWatchIfDue();
         mPlayOnResume = true;
         if (state == PlayerController.STATE_NORMAL) {
             if (log.isDebugEnabled()) log.debug("onPlay: PlayerController.STATE_NORMAL -> startTrakt()");
@@ -2098,7 +2107,6 @@ public class PlayerService extends Service implements Player.Listener, IndexHelp
     public void onPause(int state) {
         if (log.isDebugEnabled()) log.debug("onPause");
         mPlayerState = PlayerState.PAUSED;
-        mPlaybackSession.watchCount.onPaused(SystemClock.elapsedRealtime());
         if (mPlayer != null && mPlayer.isPauseRequested()) mPlayOnResume = false;
         // pauseTrakt() must run before saveVideoStateIfReady() so that it sets
         // mVideoInfo.traktResume = -progress synchronously before the async DB write captures it

@@ -28,6 +28,7 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.DialogFragment;
+import androidx.fragment.app.FragmentActivity;
 
 import com.archos.environment.ArchosUtils;
 import com.archos.mediacenter.utils.trakt.TraktService;
@@ -46,6 +47,15 @@ public class ListDialog extends DialogFragment {
     public static final String EXTRA_VIDEO = "video";
     private Video mVideo;
     private Adapter mAdapter;
+
+    /** Lets the user choose the list to add the video to. */
+    public static void show(FragmentActivity activity, Video video) {
+        Bundle bundle = new Bundle();
+        bundle.putSerializable(EXTRA_VIDEO, video);
+        ListDialog dialog = new ListDialog();
+        dialog.setArguments(bundle);
+        dialog.show(activity.getSupportFragmentManager(), "list_dialog");
+    }
 
     private class Adapter extends CursorAdapter{
 

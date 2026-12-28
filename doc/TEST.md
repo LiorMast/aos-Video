@@ -19,6 +19,14 @@ Or run offline when dependencies are already cached:
 ./gradlew --offline testNoamazonDebugUnitTest
 ```
 
+With a JDK newer than the ones Robolectric knows (seen with 25), the classes without an `sdk` in their `@Config` (`SortUtilsTest`, `CategoryRowsDiffTest`) fail with an `IllegalAccessException`. Let them reach the JDK class for that run:
+
+```bash
+JAVA_TOOL_OPTIONS="--add-exports=java.base/jdk.internal.access=ALL-UNNAMED" ./gradlew testNoamazonDebugUnitTest
+```
+
+On a loaded machine a full run can fail one to three tests at random, for reasons that are in the tests: a null `activityThread` (the `nova-deferred-init` thread that `CustomApplication` starts in one test posts its work into the setup of the next one), a `FileSystemAlreadyExistsException` (Robolectric's font loader, when classes share a JVM), or `PlaybackNetworkRetryTest` missing its `setVideoURI` (it can empty the main looper just before the work is queued). Check that a failure is one of these, then run its class again alone.
+
 ### Test Reports
 - **HTML Report**: `Video/build/reports/tests/testNoamazonDebugUnitTest/index.html`
 - **JUnit XML Results**: `Video/build/test-results/testNoamazonDebugUnitTest/`
@@ -121,6 +129,7 @@ Verifies `VideoTagsDb`, the `video_tags_db` behind the details page's Like / Edi
 - liking and unliking a video, category names trimmed and matched without case, categories sorted with the most videos first, then by name (everywhere they are listed);
 - a category is removed with its last video;
 - `findPaths` (the category filter): no filter returns every liked or categorized video, several categories match only the videos in every one of them (a category chosen twice counts once), "Liked only" narrows, an unknown or deleted category matches nothing; `findCategorizedPaths` (what "Uncategorized videos" leaves out) returns each video in a category once, not the liked-only ones;
+- several videos together (`addToCategory` / `removeFromCategory` with a collection, for the selection bar): adding follows the links, clears the user's unticks and makes the tags a rule had made the user's; removing remembers the unticks, leaves the other videos alone and deletes a category left without videos; `getVideoCounts` counts the given videos per category, also for more paths than old SQLite takes arguments (999);
 - tags survive closing and reopening the database (as done before a library import);
 - `CategoryAutoTagger.syncPaths` puts the videos whose file name contains a category name (in any form of its words: "Course" takes `Courses_Intro`) in that category; a category the user took off a video is not given back (ticking it again undoes that); a removed category forgets those exclusions; matches for deleted categories are dropped;
 - strings attached to a category (Category settings): they give it to the files containing them anywhere, except where the user took it off; duplicates (once folded), blank strings and unknown categories are refused; removing a string takes the category back only from the videos that string alone gave it to (videos ticked by hand, matched by the name or by another string keep it), without remembering an untick, and a category left without videos is removed with its strings;
@@ -142,7 +151,7 @@ Verifies `CategoryNameMatcher`, which decides which file names a category takes 
 
 **Class**: `com.archos.mediacenter.video.player.WatchCountTrackerTest` (plain JUnit)
 
-Verifies `WatchCountTracker`, which `PlayerService` asks whether a playback is worth one more watch of the video (`Archos_watchCount`). The rule: a video longer than a minute (or of unknown duration) counts once it was played for **more than** a minute, which is time spent playing, not the position reached: pauses are not counted, several stretches add up, resuming late in the video and stopping at once is no watch, and a seek adds no time. A video of a minute or less (exactly a minute is short) counts at 90% of its duration, or when it completed, and playing it for a minute without getting there does not count. A playback counts once, `reset` starts a new one, a pause without play and a second play change nothing, and a clock going backwards never removes played time. How the count is stored is covered by `IndexHelperWatchCountTest` in MediaLib.
+Verifies `WatchCountTracker`, which `PlayerService` asks whether a playback is worth one more watch of the video (`Archos_watchCount`). The rule: every playback the user starts counts once, as soon as the video plays, whatever its length or how long it is played; nothing counts before it plays. A playback that started by itself (`reset(false)`: the next video of a playlist or folder, a repeat) never counts. Playing again after a pause, or a second play notification, is the same playback and adds nothing, and `reset` starts a new one. How the count is stored is covered by `IndexHelperWatchCountTest` in MediaLib.
 
 ### 12. Library Locations (`LibraryLocationsTest`)
 
@@ -162,7 +171,42 @@ Verifies `ShuffledCursor`, which the loader of the library pages returns so the 
 
 **Class**: `com.archos.mediacenter.video.utils.VideoTagsFilterTest` (Robolectric, `@Config(sdk = 33)`)
 
-Verifies `VideoTagsFilter`, what the filter drawer of the library and folder pages (`VideoTagsFilterDrawer`) keeps. Choosing a category leaves the uncategorized videos and showing the uncategorized ones leaves the categories, Clear turns everything off, and the likes alone need no file name rule (`usesCategories`). The filter goes through a bundle (the page's state, and the arguments of a subfolder's page) with its categories in the order they were chosen, and a copy is a filter of its own. Deleted categories leave it (`retainExisting`). The subtitle (`summary`) names the categories in the order chosen joined by " + ", after "Liked only", or "Uncategorized videos", and is null with no filter. The matcher keeps the videos in every chosen category, the liked ones among them with Liked only, the uncategorized ones (liked too with Liked only), and never a file the media library doesn't have. With no library video at all, the loader selection matches nothing (`_id IN (-1)`).
+Verifies `VideoTagsFilter`, what the filter drawer of the library and folder pages (`VideoTagsFilterDrawer`) keeps. Choosing a category leaves the uncategorized videos and showing the uncategorized ones leaves the categories, Clear turns everything off, and the likes alone need no file name rule (`usesCategories`). The filter goes through a bundle (the page's state, and the arguments of a subfolder's page) with its categories in the order they were chosen, and a copy is a filter of its own. Deleted categories leave it (`retainExisting`). The subtitle (`summary`) names the categories in the order chosen joined by " + ", after "Liked only", or "Uncategorized videos", and is null with no filter. The matcher keeps the videos in every chosen category, the liked ones among them with Liked only, the uncategorized ones (liked too with Liked only), and never a file the media library doesn't have. With no library video at all, the loader selection matches nothing (`_id IN (-1)`). The days added to the library (`setAdded`, library pages only) include the first and the last one in the device's time zone, also when the clocks change that day; they combine with the likes, categories and uncategorized videos, go through the bundle and a copy, show in the subtitle, and Clear turns them off.
+
+The drawer's views have no unit test; check on a device: the panel is 440dp wide (at most 90% of the screen), a tap on a pill toggles it, and a long press opens that category's settings dialog alone over the page (`VideoCategoryDialogActivity`). Closing it, or deleting the category after its confirmation, goes back to the open drawer with the change shown, and leaving the app with the dialog open leaves no invisible screen behind. In a library, "Added to the library" opens a calendar; rotating the device with it open keeps it, and the days chosen then still apply.
+
+### 15. Range of a Multiple Selection (`RangeSelectionTest`)
+
+**Class**: `com.archos.mediacenter.video.browser.tools.RangeSelectionTest` (plain JUnit)
+
+Verifies `RangeSelection`, the range toggle of the selection bar. While it is off, taps only tick. Turned on, the video ticked last is the first of the range and a tap ticks everything up to it, forwards or backwards; with nothing ticked, or after that video was unticked, the first tap starts the range. Another tap moves the end, what was ticked before the range stays ticked, and a second range (toggle off, tick, toggle on) keeps the first. Folders are neither ticked nor an end. The first video is remembered by its path: once the list is in another order, the next tap starts a new range.
+
+The bar itself (`MultipleSelectionManager`) and the categories dialog (`EditCategoriesDialog`) have no unit test; check on a device, in a local folder, a network folder and a library, with test files only for the watched marks:
+- a long press on a video starts the selection with it ticked; on a subfolder, and on a video of another list (All videos), it still opens the menu;
+- the range works in the order shown, also shuffled; Select all ticks the videos the filter leaves and no subfolder, and stays usable with thousands of them ("Loading…" shows in the bar while the dialog is prepared);
+- the dialog of several videos: `n/m` on the pills only some have, a tap gives the category to all, the next one takes it off all; videos not in the library are only added by the first change; OK then ends the selection and a filtered list is updated;
+- a long press on a pill of the dialog, or on a category of the details page, opens its settings, and a new name shows in the page and in the open dialog afterwards;
+- rotation and Home with the dialog open: no crash and no leaked window in logcat;
+- there is no Delete in the bar (a video is deleted from its details page), and marking as watched does not block the list.
+
+### 16. New Videos of Indexed Folders (`NewVideosTrackerTest`)
+
+**Class**: `com.archos.mediacenter.video.browser.filebrowsing.network.NewVideosTrackerTest` (plain JUnit)
+
+Verifies `NewVideosTracker`, which decides when the page of a network folder has it scanned for videos that are not in the library: only for an indexed folder, once per video, and not while a scan runs (the request is put off, not lost). The scan itself is in MediaLib (`NetworkScannerServiceVideoTest`). On a device: copy a video into an indexed share and open its folder; it joins the library without pressing Rescan, opening the folder again scans nothing, and neither does a folder that is not indexed.
+
+### 17. App Lock (`applock/*Test`)
+
+Robolectric, with a plain `Application` instead of `CustomApplication`, which has a guard of its own.
+
+- `LockRangeTest`: a time range locks from its first minute until its last, on its days only; one that crosses midnight belongs to the day it starts on; the same time twice is 24 hours; a range tapped through stays open until its end and locks the next time; the end keeps its time on the clock when the clocks change.
+- `AppLockTest`: the lock ends with the last of the timed lock and the ranges in force; the last tap opens only those, so a range that starts later locks; the taps survive a restart, go on when one lock takes over from another without a gap, and start from zero once the app was open; the taps required stay within 100 and 100,000.
+- `AppLockGuardTest`: the lock screen covers an activity shown while locked, or on screen when a lock starts (timed or from the schedule); a picture-in-picture window is closed; nothing happens while open.
+- `AppLockActivityTest`: the count on the button, closing on the last tap and at the end of the lock, Back.
+- `AppLockSettingsActivityTest`: the bounds of the taps, a range needs a day, and what locks at once (Lock now, a range that covers now) asks first.
+- `LockTextsTest`: days, times and numbers as they are written.
+
+On a device: a lock that starts during a video stops it, full screen, in picture-in-picture and in the floating player, and the position is kept; a video opened from another app shows the lock screen; the taps are still there after a force stop.
 
 ## CLI Track Selection Extraction Tool
 

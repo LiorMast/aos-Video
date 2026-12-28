@@ -23,7 +23,9 @@
 package com.archos.mediacenter.video.utils;
 
 import android.content.Context;
+import android.content.Intent;
 import android.database.DataSetObserver;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.ContextMenu;
@@ -58,6 +60,13 @@ public class SubtitlesWizardActivity extends AppCompatActivity implements OnItem
     private TextView mEmptyView;
 
     private int mPosition;
+
+    /** Lets the user choose the subtitles of the video among the files of the device. */
+    public static void start(Context context, Uri video) {
+        context.startActivity(new Intent(Intent.ACTION_MAIN)
+                .setClass(context, SubtitlesWizardActivity.class)
+                .setData(video));
+    }
 
     private SubtitlesWizardCommon mWizardCommon = new SubtitlesWizardCommon(this);
     

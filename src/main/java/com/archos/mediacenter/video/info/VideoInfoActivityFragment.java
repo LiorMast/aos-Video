@@ -60,15 +60,10 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
-import android.text.Editable;
-import android.text.InputFilter;
-import android.text.TextWatcher;
-import android.view.WindowManager;
-import android.widget.EditText;
 import com.archos.mediacenter.video.utils.CategoryAutoTagger;
-import com.archos.mediacenter.video.utils.CategoryNameMatcher;
 import com.archos.mediacenter.video.utils.CategoryPills;
 import com.archos.mediacenter.video.utils.CategoryPlayers;
+import com.archos.mediacenter.video.utils.EditCategoriesDialog;
 import com.archos.mediacenter.video.utils.VideoTagsDb;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.Toolbar;
@@ -95,6 +90,7 @@ import com.archos.mediacenter.utils.videodb.XmlDb;
 import com.archos.mediacenter.video.CustomApplication;
 import com.archos.mediacenter.video.R;
 import com.archos.mediacenter.video.browser.Delete;
+import com.archos.mediacenter.video.browser.BrowserByIndexedVideos.lists.ListDialog;
 import com.archos.mediacenter.video.browser.FileManagerService;
 import com.archos.mediacenter.video.browser.MainActivity;
 import com.archos.mediacenter.video.browser.adapters.mappers.VideoCursorMapper;
@@ -120,6 +116,7 @@ import com.archos.mediacenter.video.utils.ExternalPlayerWithResultStarter;
 import com.archos.mediacenter.video.utils.PlayUtils;
 import com.archos.mediacenter.video.utils.StoreRatingDialogBuilder;
 import com.archos.mediacenter.video.utils.SubtitlesDownloaderActivity2;
+import com.archos.mediacenter.video.utils.SubtitlesWizardActivity;
 import com.archos.mediacenter.video.utils.TrailerServiceIconFactory;
 import com.archos.mediacenter.video.utils.VideoMetadata;
 import com.archos.mediaprovider.video.VideoStore;
@@ -335,7 +332,7 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
     private CardView mCategoriesContainer;
     private ChipGroup mCategoryChips;
     private TextView mCategoriesHint;
-    private AlertDialog mCategoriesDialog;
+    private EditCategoriesDialog mCategoriesDialog;
     private ImageView mPosterImageView;
 
     /** The next episode, if there is one. */
@@ -1025,6 +1022,8 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
                 goToNotIndexed();
                 requestIndexAndScrap();
             }
+            if (!mIsLaunchFromPlayer && FileUtils.isLocal(mCurrentVideo.getFileUri()))
+                addMenu(0, R.string.get_subtitles_on_drive, 0, R.string.get_subtitles_on_drive);
             if(!mIsLaunchFromPlayer && mCurrentVideo.locationSupportsDelete())
                 addMenu(0, R.string.delete, DELETE_GROUP, R.string.delete);
         } else {
@@ -1059,6 +1058,7 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
             chip.setText(category.name);
             if (!mIsLaunchFromPlayer)
                 chip.setOnClickListener(v -> showCategoryPage(category.id));
+            CategoryPills.openSettingsOnLongPress(chip, category.id);
             mCategoryChips.addView(chip);
         }
         tintCategoryChips();
@@ -1082,110 +1082,22 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         updateTagViews();
     }
 
-    /**
-     * One pill per category: tapping a pill puts the video in the category or takes it out at once;
-     * a category left without videos disappears. The search field filters the pills by name.
-     */
     private void showEditCategories() {
-        final String path = mCurrentVideo.getFilePath();
-        // most used first, and kept while the dialog is open so that a tapped pill does not move
-        final List<VideoTagsDb.Category> order = VideoTagsDb.INSTANCE.getAllCategories(requireContext());
-        if (order.isEmpty()) {
-            showNewCategory(path);
-            return;
-        }
-        AlertDialog.Builder builder = new AlertDialog.Builder(requireContext());
-        View content = LayoutInflater.from(builder.getContext()).inflate(R.layout.dialog_video_categories, null);
-        final EditText search = content.findViewById(R.id.dialog_category_search);
-        final ChipGroup pills = content.findViewById(R.id.dialog_category_chips);
-        final TextView noMatch = content.findViewById(R.id.dialog_category_no_match);
-        search.addTextChangedListener(new TextWatcher() {
+        if (mCategoriesDialog != null) return;
+        mCategoriesDialog = new EditCategoriesDialog(requireActivity(),
+                Collections.singletonList(mCurrentVideo.getFilePath()), getString(R.string.video_tags_categories), null,
+                new EditCategoriesDialog.Listener() {
             @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            public void onCategoriesChanged() {
+                updateTagViews();
             }
 
             @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                fillCategoryPills(pills, noMatch, search, order, path);
+            public void onClosed() {
+                mCategoriesDialog = null;
             }
         });
-        fillCategoryPills(pills, noMatch, search, order, path);
-        mCategoriesDialog = builder
-                .setTitle(R.string.video_tags_categories)
-                .setView(content)
-                .setNeutralButton(R.string.video_tags_new_category, (dialog, which) -> showNewCategory(path))
-                .setPositiveButton(android.R.string.ok, null)
-                .setOnDismissListener(this::forgetCategoriesDialog)
-                .create();
-        // the keyboard only comes when the search field is tapped (the pills then scroll to make room)
-        mCategoriesDialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         mCategoriesDialog.show();
-    }
-
-    /**
-     * Pills of the categories in order whose name contains the search text: solid white
-     * if the video is in the category, white outline otherwise.
-     */
-    private void fillCategoryPills(ChipGroup pills, TextView noMatch, EditText search,
-                                   List<VideoTagsDb.Category> order, String path) {
-        if (!isAdded()) return;
-        String query = search.getText().toString();
-        List<Long> existing = new ArrayList<>();
-        for (VideoTagsDb.Category category : VideoTagsDb.INSTANCE.getAllCategories(requireContext())) existing.add(category.id);
-        List<Long> mine = new ArrayList<>();
-        for (VideoTagsDb.Category category : VideoTagsDb.INSTANCE.getCategories(requireContext(), path)) mine.add(category.id);
-        pills.removeAllViews();
-        for (VideoTagsDb.Category category : order) {
-            // a category taken off its last video no longer exists
-            if (!existing.contains(category.id) || !CategoryNameMatcher.nameContains(category.name, query)) continue;
-            final boolean in = mine.contains(category.id);
-            CategoryPills.add(pills, category.name, in,
-                    getString(in ? R.string.video_tags_pill_remove : R.string.video_tags_pill_add, category.name), v -> {
-                        if (in) VideoTagsDb.INSTANCE.removeFromCategory(requireContext(), path, category.id);
-                        else VideoTagsDb.INSTANCE.addToCategory(requireContext(), path, category.name);
-                        updateTagViews();
-                        fillCategoryPills(pills, noMatch, search, order, path);
-                    });
-        }
-        boolean searching = !CategoryNameMatcher.normalize(query).isEmpty();
-        noMatch.setVisibility(searching && pills.getChildCount() == 0 ? View.VISIBLE : View.GONE);
-    }
-
-    private void showNewCategory(final String path) {
-        final EditText name = new EditText(requireContext());
-        name.setSingleLine(true);
-        name.setHint(R.string.video_tags_category_name);
-        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
-        int margin = getResources().getDimensionPixelSize(R.dimen.video_info_margin_half);
-        android.widget.FrameLayout frame = new android.widget.FrameLayout(requireContext());
-        frame.setPadding(margin * 2, margin, margin * 2, 0);
-        frame.addView(name);
-        mCategoriesDialog = new AlertDialog.Builder(requireContext())
-                .setTitle(R.string.video_tags_new_category)
-                .setMessage(R.string.video_tags_new_category_hint)
-                .setView(frame)
-                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                    if (VideoTagsDb.INSTANCE.addToCategory(requireContext(), path, name.getText().toString()) != null) {
-                        // the other videos having the name in their file name get it too
-                        final Context appContext = requireContext().getApplicationContext();
-                        new Thread(() -> CategoryAutoTagger.syncLibrary(appContext)).start();
-                        updateTagViews();
-                        showEditCategories();
-                    }
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .setOnDismissListener(this::forgetCategoriesDialog)
-                .show();
-        name.requestFocus();
-    }
-
-    // a dialog opened from another one's button is shown before that one is dismissed
-    private void forgetCategoriesDialog(DialogInterface dialog) {
-        if (mCategoriesDialog == dialog) mCategoriesDialog = null;
     }
 
     // the library the video is in, filtered on the category
@@ -1333,6 +1245,8 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
             addMenu(0, R.string.mark_as_not_watched, 0, R.string.mark_as_not_watched);
 
         else addMenu(0, R.string.mark_as_watched, 0, R.string.mark_as_watched);
+        if (!mIsLaunchFromPlayer && mCurrentVideo.getResumeMs() > 0)
+            addMenu(0, R.string.delete_resume, 0, R.string.delete_resume);
         addMenu(0, R.string.video_browser_unindex_file, DELETE_GROUP, R.string.video_browser_unindex_file);
     }
 
@@ -1372,6 +1286,7 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         mScraperContainer.setVisibility(View.VISIBLE);
         mScraperPlotContainer.setVisibility(View.VISIBLE);
 
+        if (!mIsLaunchFromPlayer) addMenu(0, R.string.add_to_list, 0, R.string.add_to_list);
         addMenu(0, R.string.info_menu_backdrop_select, 0, R.string.info_menu_backdrop_select);
         addMenu(0, R.string.info_menu_poster_select, 0, R.string.info_menu_poster_select);
         addMenu(0, R.string.nfo_export_button, 0, R.string.nfo_export_button);
@@ -1689,6 +1604,12 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
             DbUtils.markAsNotRead(getActivity(), mCurrentVideo);
         } else if (menuItemId == R.string.mark_as_watched) {
             DbUtils.markAsRead(getActivity(), mCurrentVideo);
+        } else if (menuItemId == R.string.delete_resume) {
+            DbUtils.deleteResume(getActivity(), mCurrentVideo);
+        } else if (menuItemId == R.string.add_to_list) {
+            ListDialog.show(requireActivity(), mCurrentVideo);
+        } else if (menuItemId == R.string.get_subtitles_on_drive) {
+            SubtitlesWizardActivity.start(requireActivity(), mCurrentVideo.getFileUri());
         } else if (menuItemId == R.string.copy_on_device) {
 
                 List<Uri> list = new ArrayList<Uri>();
@@ -2522,6 +2443,9 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         mIsLeavingPlayerActivity = false;
         addNetworkListener();
         updateUI(); // be sure to be on right state
+        // a category may have been renamed or deleted on its settings meanwhile
+        updateTagViews();
+        if (mCategoriesDialog != null) mCategoriesDialog.refresh();
         if (mCurrentVideo != null) {
             if (log.isDebugEnabled()) log.debug("onResume: mCurrentVideo.getName()={}", mCurrentVideo.getName());
         } else {
@@ -2563,10 +2487,7 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
 
     @Override
     public void onStop() {
-        if (mCategoriesDialog != null) {
-            mCategoriesDialog.dismiss();
-            mCategoriesDialog = null;
-        }
+        if (mCategoriesDialog != null) mCategoriesDialog.dismiss();
         super.onStop();
     }
 

@@ -368,6 +368,16 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
     }
 
     @Override
+    protected boolean selectsOnLongPress() {
+        return true;
+    }
+
+    @Override
+    public void onVideoTagsChanged() {
+        applyFilter(false);
+    }
+
+    @Override
     public void onDestroyView() {
         super.onDestroyView();
         mFilterDrawer = null;
@@ -605,11 +615,6 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
     // The user clicked on an item of the list
     @Override
     public void onItemClick(AdapterView parent, View v, int position, long id) {
-        if(mMultiplePositionEnabled) {
-            if(mActionModeManager!=null)
-                mActionModeManager.invalidateActionBar();
-            return;
-        }
         super.onItemClick(parent, v, position, id);
         if (mIsClickValid) {
             Object itemData = mBrowserAdapter.getItem(position);
@@ -796,10 +801,13 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
             }
 
             newList = inDisplayOrder(newList);
+            List<String> nonIndexedVideos = new ArrayList<>();
             for (MetaFile2 file : newList) {
                 Object newObject = null;
                 String key = VideoUtils.getMediaLibCompatibleFilepathFromUri(file.getUri());
                 Video video = indexedVideosMap.get(key);
+                if (video == null && file.getMimeType() != null && file.getMimeType().startsWith("video/"))
+                    nonIndexedVideos.add(key);
                 // the filter keeps only liked or categorized library videos (none while it is being read)
                 if (mFilter.isActive() && (mFilterMatcher == null || !mFilterMatcher.matches(key, video != null)))
                     continue;
@@ -864,7 +872,15 @@ abstract public class BrowserByFolder extends BrowserByVideoObjects implements
             else
                 mBrowserAdapter.notifyDataSetChanged();
 
+            onNonIndexedVideosListed(nonIndexedVideos);
         }
+    }
+
+    /**
+     * The folder was listed, or its indexed videos changed.
+     * @param paths the videos in the folder that are not in the library, even those the filter hides
+     */
+    protected void onNonIndexedVideosListed(List<String> paths) {
     }
 
     /** @return the files in the sort order, or in the current shuffle */

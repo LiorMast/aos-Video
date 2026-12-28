@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lock now dialog: how long to lock the app -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:baselineAligned="false"
+    android:gravity="center_horizontal"
+    android:orientation="horizontal"
+    android:padding="?attr/dialogPreferredPadding">
+
+    <LinearLayout style="@style/AppLockDurationColumn">
+
+        <TextView style="@style/AppLockDurationLabel" android:text="@string/app_lock_days" />
+
+        <NumberPicker
+            android:id="@+id/app_lock_days_picker"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/AppLockDurationColumn">
+
+        <TextView style="@style/AppLockDurationLabel" android:text="@string/app_lock_hours" />
+
+        <NumberPicker
+            android:id="@+id/app_lock_hours"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/AppLockDurationColumn">
+
+        <TextView style="@style/AppLockDurationLabel" android:text="@string/app_lock_minutes" />
+
+        <NumberPicker
+            android:id="@+id/app_lock_minutes"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
+</LinearLayout>

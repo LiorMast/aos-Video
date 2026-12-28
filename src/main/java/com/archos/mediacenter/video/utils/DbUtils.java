@@ -21,11 +21,14 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import androidx.preference.PreferenceManager;
+import android.text.TextUtils;
 import android.util.Log;
 import android.widget.Toast;
 
 import com.archos.mediacenter.utils.trakt.Trakt;
 import com.archos.mediacenter.utils.trakt.TraktService;
+import com.archos.mediacenter.utils.videodb.VideoDbInfo;
+import com.archos.mediacenter.utils.videodb.XmlDb;
 import com.archos.mediacenter.video.R;
 import com.archos.mediacenter.video.browser.Delete;
 import com.archos.mediacenter.video.browser.adapters.object.Base;
@@ -40,6 +43,11 @@ import com.archos.mediaprovider.video.ScraperStore;
 import com.archos.mediaprovider.video.VideoStore;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Created by vapillon on 13/05/15.
@@ -49,6 +57,9 @@ public class DbUtils {
     private static final Boolean DBG = false;
 
     private static final String KEY_NETWORK_BOOKMARKS = "network_bookmarks";
+    private static final int VIDEOS_PER_UPDATE = 500;
+    private static final int MAX_XML_WRITES = 4;
+    private static final int XML_WRITE_TIMEOUT_S = 10;
 
     static public void markAsRead(final Context context, final Video video) {
         final ContentResolver cr = context.getContentResolver();
@@ -147,22 +158,72 @@ public class DbUtils {
 
     public static void markHiddenValue(Context context, Long[] videoIds, int value) {
         if (DBG) Log.d(TAG, "markHiddenValue: "+videoIds+" "+value);
-        final ContentResolver cr = context.getContentResolver();
         final ContentValues values = new ContentValues(1);
         values.put(VideoStore.Video.VideoColumns.ARCHOS_HIDDEN_BY_USER, value);
-        String whereString ="";
-        String [] whereArg = new String[videoIds.length];
-        int i = 0;
-        for (long id : videoIds) {
-            if(!whereString.isEmpty())
-                whereString+= " OR ";
-            whereString += VideoStore.Video.VideoColumns._ID+ " = ?";
-            whereArg[i] = Long.toString(id);
-            i++;
+        updateVideos(context, Arrays.asList(videoIds), values);
+    }
+
+    private static void updateVideos(Context context, List<Long> videoIds, ContentValues values) {
+        for (int i = 0; i < videoIds.size(); i += VIDEOS_PER_UPDATE) {
+            List<Long> ids = videoIds.subList(i, Math.min(i + VIDEOS_PER_UPDATE, videoIds.size()));
+            context.getContentResolver().update(VideoStore.Video.Media.EXTERNAL_CONTENT_URI, values,
+                    VideoStore.Video.VideoColumns._ID + " IN (" + TextUtils.join(",", ids) + ")", null);
         }
-        cr.update(VideoStore.Video.Media.EXTERNAL_CONTENT_URI, values,
-                whereString,
-                whereArg);
+    }
+
+    /** Forgets where the video was left, also next to its file (XmlDb) and at Trakt. */
+    public static void deleteResume(Context context, Video video) {
+        if (!video.isIndexed()) return;
+        ContentValues values = new ContentValues(1);
+        values.put(VideoStore.Video.VideoColumns.BOOKMARK, PlayerActivity.LAST_POSITION_UNKNOWN);
+        updateVideos(context, Collections.singletonList(video.getId()), values);
+        writeXmlRemote(context, video);
+        if (Trakt.isTraktV2Enabled(context, PreferenceManager.getDefaultSharedPreferences(context)))
+            new TraktService.Client(context, null, false).watchingStop(video.getId(), 0);
+    }
+
+    /**
+     * Marks videos of the library as watched or not, all at once, with one Trakt sync for all of them, then
+     * writes it next to each file (XmlDb). Not on the main thread.
+     */
+    public static void setWatched(Context context, List<Video> videos, boolean watched) {
+        boolean trakt = Trakt.isTraktV2Enabled(context, PreferenceManager.getDefaultSharedPreferences(context));
+        ContentValues values = new ContentValues();
+        values.put(VideoStore.Video.VideoColumns.BOOKMARK,
+                watched ? PlayerActivity.LAST_POSITION_END : PlayerActivity.LAST_POSITION_UNKNOWN);
+        // TRAKT_DB_MARKED must not be marked here or TraktService would think it is already synchronized
+        if (trakt && !watched) values.put(VideoStore.Video.VideoColumns.ARCHOS_TRAKT_SEEN, Trakt.TRAKT_DB_UNMARK);
+        List<Long> ids = new ArrayList<>();
+        int flags = TraktService.FLAG_SYNC_TO_TRAKT_WATCHED | TraktService.FLAG_SYNC_NOW;
+        for (Video video : videos) {
+            ids.add(video.getId());
+            if (video instanceof Episode) flags |= TraktService.FLAG_SYNC_SHOWS;
+            else if (video instanceof Movie) flags |= TraktService.FLAG_SYNC_MOVIES;
+        }
+        updateVideos(context, ids, values);
+        if (trakt) new TraktService.Client(context, null, false).sync(flags);
+
+        // XmlDb takes a thread for each file it writes: a few at a time, however many videos there are
+        Semaphore writes = new Semaphore(MAX_XML_WRITES);
+        XmlDb.ResumeChangeListener written = (file, percent) -> writes.release();
+        XmlDb.getInstance().addResumeChangeListener(written);
+        try {
+            for (Video video : videos) {
+                // a write that fails doesn't tell: go on after a while
+                writes.tryAcquire(XML_WRITE_TIMEOUT_S, TimeUnit.SECONDS);
+                writeXmlRemote(context, video);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            XmlDb.getInstance().removeResumeChangeListener(written);
+        }
+    }
+
+    // what the library now knows of the video, for the other devices playing the same file
+    private static void writeXmlRemote(Context context, Video video) {
+        VideoDbInfo info = VideoDbInfo.fromId(context.getContentResolver(), video.getId());
+        if (info != null) XmlDb.getInstance().writeXmlRemote(info);
     }
 
     /**

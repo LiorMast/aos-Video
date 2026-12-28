@@ -61,6 +61,7 @@ import com.archos.filecorelibrary.jcifs.JcifsUtils;
 import com.archos.filecorelibrary.samba.SambaDiscovery;
 import com.archos.mediacenter.utils.trakt.Trakt;
 import com.archos.mediacenter.utils.trakt.TraktService;
+import com.archos.mediacenter.video.applock.AppLockSettingsActivity;
 import com.archos.mediacenter.video.BuildConfig;
 import com.archos.mediacenter.video.CustomApplication;
 import com.archos.mediacenter.video.R;
@@ -1262,6 +1263,7 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
 
         PreferenceCategory userInterfaceCategory = (PreferenceCategory)findPreference("category_user_interface");
         if (userInterfaceCategory!=null) {
+            Preference appLockPref = findPreference("app_lock");
             // Leanback device case: keep category but remove phone-specific UI preferences
             if (getActivity().getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
                 // Remove phone-specific preferences on leanback devices
@@ -1295,6 +1297,7 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
                     }
                 }
 
+                if (appLockPref != null) userInterfaceCategory.removePreference(appLockPref);
                 Preference uiZoomPref = findPreference("ui_zoom");
                 if (uiZoomPref != null) userInterfaceCategory.removePreference(uiZoomPref);
                 Preference displayResumeBoxPref = findPreference("display_resume_box");
@@ -1305,6 +1308,11 @@ public class VideoPreferencesCommon implements OnSharedPreferenceChangeListener 
             }
             // Not a leanback device, but if the APK integrates leanback the user can choose to use it
             else {
+                if (appLockPref != null)
+                    appLockPref.setOnPreferenceClickListener(preference -> {
+                        getActivity().startActivity(new Intent(getActivity(), AppLockSettingsActivity.class));
+                        return true;
+                    });
                 Preference uimodePref = findPreference("uimode");
                 if (uimodePref != null) userInterfaceCategory.removePreference(uimodePref); // remove the old uimode settings
                 Preference uimodeLeanbackPref = findPreference("uimode_leanback");

@@ -1121,9 +1121,25 @@
             android:label="@string/video_tags_settings"
             android:theme="@style/ArchosThemeBlue" />
         <activity
+            android:name=".utils.VideoCategoryDialogActivity"
+            android:excludeFromRecents="true"
+            android:label="@string/video_tags_settings"
+            android:theme="@style/VideoTagsCategoryDialogTheme" />
+        <activity
             android:name=".utils.VideoLibraryActivity"
             android:excludeFromRecents="true"
             android:label="@string/video_library_edit"
+            android:theme="@style/ArchosThemeBlue" />
+        <activity
+            android:name=".applock.AppLockActivity"
+            android:exported="false"
+            android:label="@string/app_lock"
+            android:theme="@style/ArchosThemeBlue" />
+        <activity
+            android:name=".applock.AppLockSettingsActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/app_lock"
             android:theme="@style/ArchosThemeBlue" />
         <activity
             android:name=".utils.VideoPreferencesActivity"

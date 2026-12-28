@@ -63,6 +63,7 @@ import com.archos.filecorelibrary.sshj.SshjUtils;
 import com.archos.filecorelibrary.webdav.WebdavUtils;
 import com.archos.mediacenter.utils.trakt.Trakt;
 import com.archos.mediacenter.utils.trakt.TraktService;
+import com.archos.mediacenter.video.applock.AppLockGuard;
 import com.archos.mediacenter.video.browser.BootupRecommandationService;
 import com.archos.mediacenter.video.picasso.SmbRequestHandler;
 import com.archos.mediacenter.video.picasso.ThumbnailRequestHandler;
@@ -797,6 +798,8 @@ public class CustomApplication extends Application implements DefaultLifecycleOb
         ProcessLifecycleOwner.get().getLifecycle().addObserver(this);
 
         sInstance = this;
+
+        AppLockGuard.init(this);
 
         // init application context to make it available to all static methods
         mContext = getApplicationContext();

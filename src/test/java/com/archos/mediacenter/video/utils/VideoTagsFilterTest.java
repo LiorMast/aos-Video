@@ -24,6 +24,8 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.Collections;
 
@@ -202,5 +204,75 @@ public class VideoTagsFilterTest {
         filter.setUncategorized(true);
         filter.setLikedOnly(true);
         assertEquals("_id NOT IN (-1) AND _id IN (-1)", filter.librarySelection(mContext));
+    }
+
+    private static long seconds(int year, int month, int day, ZoneId zone) {
+        return LocalDate.of(year, month, day).atStartOfDay(zone).toEpochSecond();
+    }
+
+    @Test
+    public void theDatesAddedIncludeTheFirstAndTheLastDay() {
+        ZoneId paris = ZoneId.of("Europe/Paris");
+        VideoTagsFilter filter = new VideoTagsFilter();
+        filter.setAdded(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 24));
+        assertTrue(filter.isActive());
+        assertFalse("the dates need no file name rule", filter.usesCategories());
+        // up to the first second of the 25th, left out
+        assertEquals("date_added >= " + seconds(2026, 12, 1, paris) + " AND date_added < " + seconds(2026, 12, 25, paris),
+                filter.addedSelection(paris));
+
+        // the clocks go forward on 2026-03-29 in Paris: that day has 23 hours
+        filter.setAdded(LocalDate.of(2026, 3, 29), LocalDate.of(2026, 3, 29));
+        long start = seconds(2026, 3, 29, paris);
+        assertEquals("date_added >= " + start + " AND date_added < " + (start + 23 * 3600), filter.addedSelection(paris));
+    }
+
+    @Test
+    public void theDatesAddedCombineWithTheRest() {
+        VideoTagsFilter filter = new VideoTagsFilter();
+        filter.setAdded(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 24));
+        String added = filter.addedSelection(ZoneId.systemDefault());
+        assertEquals("the dates alone don't ask for likes or categories", added, filter.librarySelection(mContext));
+        filter.setLikedOnly(true);
+        assertEquals(added + " AND _id IN (-1)", filter.librarySelection(mContext));
+        filter.setLikedOnly(false);
+        filter.toggleCategory(12345L);
+        assertEquals(added + " AND _id IN (-1)", filter.librarySelection(mContext));
+        filter.setUncategorized(true);
+        assertEquals(added + " AND _id NOT IN (-1)", filter.librarySelection(mContext));
+        assertEquals("choosing something else keeps the dates", LocalDate.of(2026, 12, 1), filter.getAddedFirst());
+
+        filter.clear();
+        assertFalse(filter.isActive());
+        assertNull(filter.getAddedFirst());
+        assertNull(filter.getAddedLast());
+    }
+
+    @Test
+    public void theDatesAddedGoThroughABundleAndACopy() {
+        VideoTagsFilter filter = new VideoTagsFilter();
+        filter.setAdded(LocalDate.of(1969, 12, 30), LocalDate.of(2026, 12, 24));
+        Bundle bundle = new Bundle();
+        filter.toBundle(bundle);
+        VideoTagsFilter copy = new VideoTagsFilter(VideoTagsFilter.fromBundle(bundle));
+        assertEquals(LocalDate.of(1969, 12, 30), copy.getAddedFirst());
+        assertEquals(LocalDate.of(2026, 12, 24), copy.getAddedLast());
+
+        // turned off, they leave a bundle that had them
+        filter.setAdded(null, null);
+        filter.toBundle(bundle);
+        assertFalse(VideoTagsFilter.fromBundle(bundle).isActive());
+    }
+
+    @Test
+    public void theSummaryHasTheDatesAdded() {
+        VideoTagsFilter filter = new VideoTagsFilter();
+        filter.setAdded(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 24));
+        assertNull("no dates, no label", new VideoTagsFilter().addedLabel(mContext));
+        String label = filter.addedLabel(mContext);
+        assertTrue(label, label.contains("1") && label.contains("24") && label.contains("2026"));
+        assertEquals("Added " + label, filter.summary(mContext));
+        filter.setLikedOnly(true);
+        assertEquals("Added " + label + " · Liked only", filter.summary(mContext));
     }
 }

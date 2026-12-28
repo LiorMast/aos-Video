@@ -82,6 +82,7 @@ import com.archos.mediacenter.utils.trakt.Trakt;
 import com.archos.mediacenter.video.CustomApplication;
 import com.archos.mediacenter.video.R;
 import com.archos.mediacenter.video.autoscraper.AutoScraperActivity;
+import com.archos.mediacenter.video.browser.adapters.object.Video;
 import com.archos.mediacenter.video.browser.dialogs.DeleteDialog;
 import com.archos.mediacenter.video.browser.dialogs.DialogRetrieveSubtitles;
 import com.archos.mediacenter.video.browser.dialogs.Paste;
@@ -297,6 +298,7 @@ public abstract class Browser extends Fragment implements AbsListView.OnScrollLi
         if (mThumbnailRequester != null)
             mThumbnailRequester.refresh(mArchosGridView);
         super.onResume();
+        if (mActionModeManager != null) mActionModeManager.onPageResumed();
     }
 
     @Override
@@ -338,6 +340,7 @@ public abstract class Browser extends Fragment implements AbsListView.OnScrollLi
     }
 
     public void onStop(){
+        if (mActionModeManager != null) mActionModeManager.onPageStopped();
         super.onStop();
         mCommonDefaultInvalidate = true;
     }
@@ -726,6 +729,7 @@ public abstract class Browser extends Fragment implements AbsListView.OnScrollLi
             notifyDataSetChanged();
         }
         mArchosGridView.clearChoices();
+        if (mActionModeManager != null) mActionModeManager.invalidateActionBar();
         postBindAdapter();
     }
 
@@ -995,10 +999,24 @@ public abstract class Browser extends Fragment implements AbsListView.OnScrollLi
         mArchosGridView.setItemChecked(position, !mArchosGridView.isItemChecked(position));
 
     }
+    /**
+     * @return true for a long press on a video to start a multiple selection with it, instead of opening
+     * its menu (which its details page has too)
+     */
+    protected boolean selectsOnLongPress() {
+        return false;
+    }
+
+    /** The categories of videos selected here were changed: a page filtered on them shows the videos it keeps now. */
+    public void onVideoTagsChanged() {
+    }
+
     @Override
     public boolean onItemLongClick(AdapterView parent, View v, int position, long id) {
-        return mMultiplePositionEnabled; // disable context menu when multiple selection is enabled
-
+        if (mMultiplePositionEnabled) return true; // disable context menu when multiple selection is enabled
+        if (!selectsOnLongPress() || !(parent.getItemAtPosition(position) instanceof Video)) return false;
+        enableMultiple(position, true);
+        return true;
     }
     // The user clicked on an item of the list
     public void onItemClick(AdapterView parent, View v, int position, long id) {
@@ -1007,7 +1025,7 @@ public abstract class Browser extends Fragment implements AbsListView.OnScrollLi
         if(mMultiplePositionEnabled){
             mIsClickValid = false;
             if(mActionModeManager!=null)
-                mActionModeManager.invalidateActionBar();
+                mActionModeManager.onItemTapped(position);
             return;
         }
         mSelectedPosition=position;
@@ -1066,12 +1084,14 @@ public abstract class Browser extends Fragment implements AbsListView.OnScrollLi
     }
     public void enableMultiple(int position, boolean toggle){
         if(mActionModeManager==null)
-            mActionModeManager = new MultipleSelectionManager(this, mArchosGridView, mBrowserAdapter);
+            mActionModeManager = new MultipleSelectionManager(this, mArchosGridView);
         mMultiplePositionEnabled = true;
         mActionModeManager.setActionBar(((AppCompatActivity)getActivity()).startSupportActionMode(mActionModeManager));
         mArchosGridView.setChoiceMode(AbsListView.CHOICE_MODE_MULTIPLE);
-        if(toggle)
+        if(toggle) {
             setItemChecked(position);
+            mActionModeManager.onItemTapped(position);
+        }
         getActivity().invalidateOptionsMenu();
 
     }

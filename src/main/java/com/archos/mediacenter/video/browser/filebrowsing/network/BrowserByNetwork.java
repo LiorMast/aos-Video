@@ -52,10 +52,12 @@ import com.archos.mediacenter.video.browser.filebrowsing.BrowserByFolder;
 import com.archos.mediacenter.video.browser.filebrowsing.ListingAdapter;
 import com.archos.mediaprovider.NetworkScanner;
 import com.archos.mediaprovider.video.LoaderUtils;
+import com.archos.mediaprovider.video.NetworkScannerServiceVideo;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -83,6 +85,14 @@ public class BrowserByNetwork extends BrowserByFolder {
     protected String mShortcutPath;
     protected String mShortcutName;
 
+    // shared by the pages: each folder opens in a page of its own
+    private static final NewVideosTracker sNewVideos = new NewVideosTracker();
+    private List<String> mNonIndexedVideos = Collections.emptyList();
+    // a scan running when the folder is listed puts the one of its new videos off until it ends
+    private final NetworkScannerServiceVideo.ScannerListener mScannerListener = () -> {
+        if (getActivity() != null) getActivity().runOnUiThread(this::indexNewVideos);
+    };
+
     private void checkIfIsShortcut() {
         String uriStringWithoutCred = mCurrentDirectory.toString();
         isCurrentDirectoryIndexed = ShortcutDbAdapter.VIDEO.isHimselfOrAncestorShortcut(getActivity(), uriStringWithoutCred);
@@ -94,6 +104,33 @@ public class BrowserByNetwork extends BrowserByFolder {
     @Override
     protected Uri getDefaultDirectory() {
         return null;
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        NetworkScannerServiceVideo.addListener(mScannerListener);
+        indexNewVideos();
+    }
+
+    @Override
+    public void onPause() {
+        NetworkScannerServiceVideo.removeListener(mScannerListener);
+        super.onPause();
+    }
+
+    @Override
+    protected void onNonIndexedVideosListed(List<String> paths) {
+        mNonIndexedVideos = paths;
+        indexNewVideos();
+    }
+
+    /** Scans the folder, if it is an indexed one, for the videos in it that are not in the library yet. */
+    private void indexNewVideos() {
+        if (!isResumed()) return;
+        if (sNewVideos.request(mNonIndexedVideos, NetworkScannerServiceVideo.isScannerAlive(),
+                () -> ShortcutDbAdapter.VIDEO.isHimselfOrAncestorShortcut(getActivity(), mCurrentDirectory.toString())))
+            NetworkScanner.scanVideos(getActivity(), mCurrentDirectory);
     }
 
     @Override
