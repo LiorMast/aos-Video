@@ -20,6 +20,7 @@ import org.junit.rules.TemporaryFolder;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -81,6 +82,23 @@ public class RecordFileTest {
             mRecords.append(record("c", 7));
             assertEquals(new HashSet<>(Arrays.asList("a", "c")), mRecords.read().keySet());
         }
+    }
+
+    @Test
+    public void readingNeverChangesTheFile() throws IOException {
+        // another process may be adding a record at this moment
+        mRecords.append(record("a", 1, 2, 3));
+        byte[] whole = Files.readAllBytes(mFile.toPath());
+        byte[] part = Arrays.copyOf(whole, whole.length + 6);
+        Files.write(mFile.toPath(), part);
+        assertEquals(Collections.singleton("a"), mRecords.read().keySet());
+        assertArrayEquals(part, Files.readAllBytes(mFile.toPath()));
+    }
+
+    @Test
+    public void theRecordsAreInTheOrderTheyWereAdded() throws IOException {
+        for (String key : new String[]{"d", "a", "c", "b", "a"}) mRecords.append(record(key, 1));
+        assertEquals(Arrays.asList("d", "a", "c", "b"), new ArrayList<>(mRecords.read().keySet()));
     }
 
     @Test

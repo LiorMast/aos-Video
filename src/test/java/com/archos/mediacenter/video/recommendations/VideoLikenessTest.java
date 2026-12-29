@@ -17,6 +17,8 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
+import java.util.stream.IntStream;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -30,7 +32,38 @@ public class VideoLikenessTest {
 
     // each clue gets values of its own unless the test gives them, so that no other makes videos alike
     private void add(String name, int width, long size, long modified, byte[] picture) {
-        mVideos.add(new VideoLikeness.Features("/videos/" + name, width, width, size, modified, picture));
+        add(name, width, size, modified, picture, null);
+    }
+
+    private void add(String name, int width, long size, long modified, byte[] picture, byte[] screenshots) {
+        mVideos.add(new VideoLikeness.Features("/videos/" + name, width, width, size, modified, picture, screenshots));
+    }
+
+    private void addSeen(byte[] picture, byte[] screenshots) {
+        int i = mVideos.size() + 1;
+        add("1".repeat(i) + "." + "x".repeat(i), i, 1L << (2 * i), i * 100000 * HOUR, picture, screenshots);
+    }
+
+    // each one looks like no other
+    private static byte[] looks(int seed) {
+        byte[] picture = new byte[PictureEdges.LENGTH];
+        Random random = new Random(seed);
+        for (int i = 0; i < picture.length; i++) picture[i] = (byte) (random.nextBoolean() ? 200 : 20);
+        return picture;
+    }
+
+    // the 9 pictures by their seeds, 0 for a black one
+    private static byte[] screenshots(int... seeds) {
+        byte[] all = new byte[Screenshots.LENGTH];
+        for (int i = 0; i < seeds.length; i++)
+            if (seeds[i] != 0) System.arraycopy(looks(seeds[i]), 0, all, i * PictureEdges.LENGTH, PictureEdges.LENGTH);
+        return all;
+    }
+
+    // enough other videos to tell what is usual
+    private VideoLikeness amongOthers() {
+        for (int i = 0; i < 20; i++) addSeen(looks(1000 + i), screenshots(IntStream.range(100 * i + 2000, 100 * i + 2009).toArray()));
+        return new VideoLikeness(mVideos);
     }
 
     private void addNamed(String name) {
@@ -88,14 +121,77 @@ public class VideoLikenessTest {
 
     @Test
     public void videosThatLookTheSameAreAlike() {
-        byte[][] pictures = {picture(0, 20), picture(0, 20), picture(50, 70), picture(50, 70), null, null};
+        byte[][] pictures = {looks(1), looks(1), looks(2), looks(2), null, null};
         for (int i = 0; i < pictures.length; i++)
             add("1".repeat(i + 1) + "." + "x".repeat(i + 1), i + 1, 1L << (3 * i), (i + 1) * 100000 * HOUR, pictures[i]);
         VideoLikeness likeness = new VideoLikeness(mVideos);
-        assertEquals(VideoLikeness.PICTURE, likeness.between(0, 1), 0.01);
+        assertEquals(VideoLikeness.MIDDLE, likeness.between(0, 1), 0.01);
         assertEquals(0, likeness.between(0, 2), 0.001);
         assertEquals("no picture tells nothing", 0, likeness.between(4, 5), 0.001);
         assertEquals(0, likeness.between(0, 4), 0.001);
+    }
+
+    @Test
+    public void theSameIntroOrOutroIsFoundAtAnotherMoment() {
+        addSeen(null, screenshots(1, 2, 3, 4, 5, 6, 7, 8, 9));
+        addSeen(null, screenshots(11, 1, 13, 14, 15, 16, 17, 18, 19));
+        addSeen(null, screenshots(21, 22, 23, 24, 25, 26, 9, 28, 29));
+        addSeen(null, screenshots(9, 32, 33, 34, 35, 36, 1, 38, 39));
+        VideoLikeness likeness = amongOthers();
+        assertEquals(VideoLikeness.BEGINNING, likeness.between(0, 1), 0.03);
+        assertEquals(VideoLikeness.END, likeness.between(0, 2), 0.03);
+        assertEquals("a beginning is not an end", 0, likeness.between(0, 3), 0.03);
+    }
+
+    @Test
+    public void theMiddleIsComparedAtTheSameMoment() {
+        addSeen(looks(10), screenshots(1, 2, 3, 4, 5, 6, 7, 8, 9));
+        addSeen(looks(10), screenshots(11, 12, 13, 4, 5, 6, 17, 18, 19));
+        addSeen(looks(20), screenshots(21, 22, 23, 6, 4, 5, 27, 28, 29));
+        addSeen(looks(10), screenshots(31, 32, 33, 34, 5, 36, 37, 38, 39));
+        addSeen(looks(10), null);
+        VideoLikeness likeness = amongOthers();
+        assertEquals("all four", VideoLikeness.MIDDLE, likeness.between(0, 1), 0.03);
+        assertEquals("others", 0, likeness.between(0, 2), 0.03);
+        assertEquals("the thumbnail and one more", VideoLikeness.MIDDLE / 2, likeness.between(0, 3), 0.03);
+        assertEquals("a video without screenshots has its thumbnail", VideoLikeness.MIDDLE, likeness.between(0, 4), 0.03);
+    }
+
+    @Test
+    public void blackPicturesTellNothing() {
+        addSeen(new byte[PictureEdges.LENGTH], screenshots(0, 0, 0, 0, 0, 0, 0, 0, 0));
+        addSeen(new byte[PictureEdges.LENGTH], screenshots(0, 0, 0, 0, 0, 0, 0, 0, 0));
+        addSeen(null, screenshots(1, 0, 0, 0, 5, 0, 0, 0, 0));
+        addSeen(null, screenshots(0, 1, 0, 0, 5, 0, 0, 0, 0));
+        VideoLikeness likeness = amongOthers();
+        assertEquals(0, likeness.between(0, 1), 1e-5);
+        assertEquals(0, likeness.between(0, 2), 1e-5);
+        assertEquals("what is there is compared", VideoLikeness.BEGINNING + VideoLikeness.MIDDLE, likeness.between(2, 3), 0.03);
+    }
+
+    @Test
+    public void aLookThatManyVideosHaveTellsNothing() {
+        // as when half of the library comes from the same site, which puts its logo first
+        addSeen(looks(41), screenshots(50, 2, 3, 4, 5, 6, 7, 8, 9));
+        addSeen(looks(42), screenshots(12, 50, 13, 14, 15, 16, 17, 18, 19));
+        addSeen(looks(43), screenshots(50, 2, 23, 24, 25, 26, 27, 28, 29));
+        for (int i = 0; i < 60; i++) addSeen(looks(100 + i), screenshots(50, 0, 0, 0, 0, 0, 0, 0, 0));
+        VideoLikeness likeness = amongOthers();
+        assertEquals("only what everyone has", 0, likeness.between(0, 1), 0.03);
+        assertEquals("something of their own", VideoLikeness.BEGINNING, likeness.between(0, 2), 0.03);
+    }
+
+    @Test
+    public void theIntroOfASeriesStillTellsInASmallLibrary() {
+        for (int i = 0; i < 40; i++) addSeen(looks(100 + i), screenshots(50, 0, 0, 0, 0, 0, 0, 0, 51));
+        VideoLikeness likeness = amongOthers();
+        assertEquals(VideoLikeness.BEGINNING + VideoLikeness.END, likeness.between(0, 39), 0.03);
+    }
+
+    @Test
+    public void theWeightsAreAllOfIt() {
+        assertEquals(1, VideoLikeness.WORDS + VideoLikeness.PATTERN + VideoLikeness.TIME + VideoLikeness.BEGINNING
+                + VideoLikeness.MIDDLE + VideoLikeness.END, 1e-6);
     }
 
     @Test
@@ -137,6 +233,7 @@ public class VideoLikenessTest {
         String[] words = {"beach", "mountain", "city", "beach city", "mountain lake", "lake"};
         for (int i = 0; i < 24; i++)
             add(words[i % 6] + " " + i + (i % 4 == 0 ? ".mkv" : ".mp4"), 360 * (1 + i % 3), 1000L << (i % 5),
-                (1000 + i * i) * HOUR / 2, i % 7 == 0 ? null : picture(i % 5 * 8, i % 5 * 8 + 20));
+                (1000 + i * i) * HOUR / 2, i % 7 == 0 ? null : picture(i % 5 * 8, i % 5 * 8 + 20),
+                i % 3 == 0 ? null : screenshots(i % 4, 2, 3, i, 5, 0, i % 5, 8, 9));
     }
 }

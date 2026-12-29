@@ -53,6 +53,16 @@ public final class CategoryPills {
         return pill;
     }
 
+    /** Adds a cross at the end of the pill, which does something else than the pill. */
+    public static void addCross(Chip pill, CharSequence description, View.OnClickListener onClick) {
+        pill.setCloseIconVisible(true);
+        pill.setCloseIconTint(ColorStateList.valueOf(pill.getCurrentTextColor()));
+        pill.setCloseIconContentDescription(description);
+        pill.setOnCloseIconClickListener(v -> {
+            if (pill.isEnabled()) onClick.onClick(v); // the chip itself doesn't look
+        });
+    }
+
     /**
      * A long press opens the category's settings over the page (VideoCategoriesActivity.forCategory). The
      * page only pauses: it picks up a rename or a deletion in its onResume.

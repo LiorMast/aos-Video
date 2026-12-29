@@ -101,6 +101,7 @@ import com.archos.mediacenter.video.player.PlayerActivity;
 import com.archos.mediacenter.video.player.PrivateMode;
 import com.archos.mediacenter.video.recommendations.CategorySuggestions;
 import com.archos.mediacenter.video.recommendations.Recommendations;
+import com.archos.mediacenter.video.recommendations.ScreenshotsJob;
 import com.archos.mediacenter.video.utils.ActiveOperationMonitor;
 import com.archos.mediacenter.video.utils.ExternalPlayerResultListener;
 import com.archos.mediacenter.video.utils.ExternalPlayerWithResultStarter;
@@ -412,6 +413,7 @@ public class MainActivity extends BrowserActivity implements ExternalPlayerWithR
 
         Recommendations.prepare(this);
         CategorySuggestions.addAutomaticallyWhenIdle(this);
+        ScreenshotsJob.schedule(this);
 
         // Register a content observer which will be used to update the global
         // resume view

@@ -20,13 +20,18 @@ import com.archos.mediacenter.video.utils.CategoryPills;
 import com.archos.mediacenter.video.utils.VideoTagsDb;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.snackbar.Snackbar;
 
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
-/** The categories the video of a details page may belong to (CategorySuggestions), each a pill that adds it. */
+/**
+ * The categories the video of a details page may belong to (CategorySuggestions), each a pill that adds it
+ * and has a cross to refuse it.
+ */
 public final class SuggestedCategoryPills {
 
     private final ChipGroup mGroup;
@@ -80,6 +85,24 @@ public final class SuggestedCategoryPills {
         mAsked = false;
     }
 
+    private void refuse(VideoTagsDb.Category category) {
+        Context context = mGroup.getContext();
+        String path = mPath;
+        List<VideoTagsDb.Category> before = mSuggested;
+        VideoTagsDb.Undo undo = VideoTagsDb.INSTANCE.refuse(context, Collections.singletonMap(path, Collections.singletonList(category.id)));
+        mSuggested = before.stream().filter(suggested -> suggested != category).collect(Collectors.toList());
+        fill();
+        mOnFound.run();
+        Snackbar.make(mGroup, context.getResources().getQuantityString(R.plurals.category_suggestions_refused_one, 1, 1,
+                category.name), CategorySuggestionsActivity.UNDO_MS).setAction(R.string.category_suggestions_undo, v -> {
+            VideoTagsDb.INSTANCE.undo(context, undo);
+            if (!path.equals(mPath)) return;
+            mSuggested = before;
+            fill();
+            mOnFound.run();
+        }).show();
+    }
+
     private void fill() {
         Context context = mGroup.getContext();
         mGroup.removeAllViews();
@@ -90,6 +113,8 @@ public final class SuggestedCategoryPills {
                         VideoTagsDb.INSTANCE.addToCategory(context, mPath, category.name);
                         mOnAdded.run();
                     });
+            CategoryPills.addCross(pill, context.getString(R.string.category_suggestions_refuse_one, category.name),
+                    v -> refuse(category));
             CategoryPills.openSettingsOnLongPress(pill, category.id);
         }
         mGroup.setVisibility(mGroup.getChildCount() == 0 ? View.GONE : View.VISIBLE);

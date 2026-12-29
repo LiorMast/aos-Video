@@ -1029,6 +1029,22 @@ public class VideoTagsDbTest {
         assertFalse(three.equals(mDb.getTagsState(mContext)));
     }
 
+    @Test
+    public void theStateOfTheRefusalsChangesWithThem() {
+        mDb.addToCategory(mContext, A, "Git");
+        mDb.addToCategory(mContext, A, "Code");
+        String none = mDb.getRefusedState(mContext);
+        VideoTagsDb.Undo undo = mDb.refuse(mContext, Collections.singletonMap(B, Collections.singletonList(id("Git"))));
+        String one = mDb.getRefusedState(mContext);
+        assertFalse(none.equals(one));
+        assertEquals("nothing changed", one, mDb.getRefusedState(mContext));
+        mDb.undo(mContext, undo);
+        assertEquals(none, mDb.getRefusedState(mContext));
+        // as many as before, but another one
+        mDb.refuse(mContext, Collections.singletonMap(B, Collections.singletonList(id("Code"))));
+        assertFalse(one.equals(mDb.getRefusedState(mContext)));
+    }
+
     /** @return every tag with by_rule, and every category taken off a video, as they are in the database */
     private Set<String> stored() {
         Set<String> stored = new HashSet<>();

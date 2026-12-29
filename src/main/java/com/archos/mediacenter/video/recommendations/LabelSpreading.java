@@ -17,7 +17,8 @@ import java.util.List;
 
 /**
  * How sure it is that each video belongs to each category, by label spreading: every video passes the
- * categories it has, and the ones that reached it, on to the videos it is linked to, for a few rounds.
+ * categories it has, and the ones that reached it, on to the videos it is linked to, for a few rounds. A
+ * category the user refused for a video spreads the same way, as a minus.
  * The numbers were measured, see doc/CATEGORY_SUGGESTIONS.md.
  */
 final class LabelSpreading {
@@ -31,26 +32,34 @@ final class LabelSpreading {
     private static final double OWN_CATEGORIES = 0.25;
     // as if that many more videos had the category, with the usual share of each other one
     private static final int SMOOTHING = 10;
+    // one refusal makes a category less likely everywhere, as much as that many videos in it make it likely
+    private static final double REFUSAL = 2;
     private static final float NOTHING = 1e-6f;
 
     // the categories of each video, by index
     private final int[][] mCategories;
+    private final int[][] mRefused;
     private final int mCount;
     // what reached each video of each category, and at mCount, of being categorized at all
     private final float[][] mScores;
     // the share of the categorized videos that have each category
     private final double[] mShares;
+    // what is left of the confidence of each category after its refusals
+    private final double[] mTrust;
     // [a][b]: the logarithm of how much more often than usual a video having a has b
     private final double[][] mTogether;
 
     /**
      * @param closest the closest videos of each video; a link counts both ways
      * @param categories the categories of each video, from 0 to count - 1
+     * @param refused the ones the user refused for each video, none it has
      */
-    LabelSpreading(List<Neighbours> closest, int[][] categories, int count) {
+    LabelSpreading(List<Neighbours> closest, int[][] categories, int[][] refused, int count) {
         mCategories = categories;
+        mRefused = refused;
         mCount = count;
         mShares = new double[count];
+        mTrust = new double[count];
         mTogether = new double[count][count];
         countCategories();
         mScores = spread(closest);
@@ -67,6 +76,10 @@ final class LabelSpreading {
                 for (int other : video) together[category][other]++;
             }
         }
+        int[] refusals = new int[mCount];
+        for (int[] video : mRefused) for (int category : video) refusals[category]++;
+        for (int category = 0; category < mCount; category++)
+            mTrust[category] = refusals[category] == 0 ? 1 : counts[category] / (counts[category] + REFUSAL * refusals[category]);
         if (categorized == 0) return;
         for (int a = 0; a < mCount; a++) {
             mShares[a] = (double) counts[a] / categorized;
@@ -129,12 +142,13 @@ final class LabelSpreading {
             scores = reached;
             next = last;
         }
-        // only what the neighbours tell: not that the video is in the categories it is in
+        // only what the neighbours tell: not that the video is in the categories it is in, or was refused
         for (int video = 0; video < videos; video++) addOwn(video, FROM_NEIGHBOURS - 1, scores[video]);
         return scores;
     }
 
     private void addOwn(int video, float value, float[] scores) {
+        for (int category : mRefused[video]) scores[category] -= value;
         if (mCategories[video].length == 0) return;
         for (int category : mCategories[video]) scores[category] += value;
         scores[mCount] += value;
@@ -150,9 +164,9 @@ final class LabelSpreading {
         if (scores[mCount] <= NOTHING) return confidences;
         int[] own = mCategories[video];
         for (int category = 0; category < mCount; category++) {
-            double confidence = (scores[category] + CAUTION * mShares[category]) / (scores[mCount] + CAUTION);
+            double confidence = Math.max(0, scores[category] + CAUTION * mShares[category]) / (scores[mCount] + CAUTION);
             if (own.length > 0) confidence = withOwn(confidence, own, category);
-            confidences[category] = (float) confidence;
+            confidences[category] = (float) (confidence * mTrust[category]);
         }
         for (int category : own) confidences[category] = 0;
         return confidences;

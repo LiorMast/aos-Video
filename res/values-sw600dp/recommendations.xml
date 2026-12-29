@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Similar videos of a video on tablets: the size of the videos -->
+<resources>
+    <dimen name="recommended_row_item_width">352dip</dimen>
+    <dimen name="recommended_row_image_height">198dip</dimen>
+</resources>

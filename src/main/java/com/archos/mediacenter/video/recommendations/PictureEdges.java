@@ -18,7 +18,7 @@ import android.graphics.BitmapFactory;
 import java.io.File;
 
 /**
- * What a thumbnail looks like, in few bytes: how strong its edges are in each of 8 directions, in each of
+ * What a thumbnail or screenshot looks like, in few bytes: how strong its edges are in each of 8 directions, in each of
  * 4 x 3 cells.
  */
 final class PictureEdges {
@@ -31,8 +31,12 @@ final class PictureEdges {
     // the picture is made that small first
     private static final int WIDTH = 33;
     private static final int HEIGHT = 21;
+    // from that many points of the original, across and down, each one of the small picture
+    private static final int POINTS = 16;
     // the strongest edges possible in a cell stay below 256
     private static final double SCALE = 1.75;
+    // how much the brightness (0 to 255) changes from one point of a blank picture to the next, at most
+    private static final double BLANK_STEP = 1;
 
     private PictureEdges() {
     }
@@ -48,11 +52,21 @@ final class PictureEdges {
         while (options.outWidth / (2 * options.inSampleSize) >= 2 * WIDTH
                 && options.outHeight / (2 * options.inSampleSize) >= 2 * HEIGHT) options.inSampleSize *= 2;
         Bitmap bitmap = BitmapFactory.decodeFile(file.getPath(), options);
-        if (bitmap == null) return null;
-        int width = bitmap.getWidth();
-        int height = bitmap.getHeight();
+        return bitmap == null ? null : of(bitmap);
+    }
+
+    /** @param bitmap recycled then */
+    static byte[] of(Bitmap bitmap) {
+        // every pixel of a thumbnail; every third row and column of a full HD frame tell as much as all
+        int step = Math.max(1, Math.min(bitmap.getWidth() / (WIDTH * POINTS), bitmap.getHeight() / (HEIGHT * POINTS)));
+        int width = bitmap.getWidth() / step;
+        int height = bitmap.getHeight() / step;
         int[] pixels = new int[width * height];
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+        int[] row = new int[bitmap.getWidth()];
+        for (int y = 0; y < height; y++) {
+            bitmap.getPixels(row, 0, row.length, 0, y * step, row.length, 1);
+            for (int x = 0; x < width; x++) pixels[y * width + x] = row[x * step];
+        }
         bitmap.recycle();
         return of(pixels, width, height);
     }
@@ -73,6 +87,17 @@ final class PictureEdges {
         byte[] edges = new byte[LENGTH];
         for (int i = 0; i < LENGTH; i++) edges[i] = (byte) Math.round(SCALE * Math.sqrt(sums[i]));
         return edges;
+    }
+
+    /**
+     * @param edges of one or several pictures
+     * @param from where the ones of the picture start
+     * @return whether there is next to nothing on the picture, as when a video fades in or out
+     */
+    static boolean isBlank(byte[] edges, int from) {
+        int squares = 0;
+        for (int i = from; i < from + LENGTH; i++) squares += (edges[i] & 0xff) * (edges[i] & 0xff);
+        return squares < SCALE * SCALE * BLANK_STEP * (WIDTH - 1) * (HEIGHT - 1);
     }
 
     /** @return how bright each part of the picture is, WIDTH x HEIGHT of them */

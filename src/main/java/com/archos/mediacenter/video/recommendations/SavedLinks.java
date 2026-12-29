@@ -33,8 +33,8 @@ final class SavedLinks {
 
     private static final Logger log = LoggerFactory.getLogger(SavedLinks.class);
 
-    // of the file: how many videos got theirs alone since all were found
-    private static final String FOUND_ALONE = "alone";
+    // of the file: how many videos got theirs alone since all were found, and how they were compared
+    private static final String FOUND_ALONE = "alone " + VideoLikeness.VERSION;
     private static final int ALL_AGAIN_AFTER = 100;
 
     private SavedLinks() {
@@ -60,7 +60,7 @@ final class SavedLinks {
             if (record != null && ByteBuffer.wrap(record).getInt() == fingerprint(videos.get(i))) links[i] = decode(record, indexes);
             else missing.add(i);
         }
-        int alone = saved.containsKey(FOUND_ALONE) ? ByteBuffer.wrap(saved.get(FOUND_ALONE)).getInt() : 0;
+        int alone = saved.isEmpty() ? 0 : ByteBuffer.wrap(saved.get(FOUND_ALONE)).getInt();
         int gone = saved.isEmpty() ? 0 : saved.size() - 1 - kept;
         boolean all = (alone + missing.size() + gone) * (long) ALL_AGAIN_AFTER > links.length;
         if (all && (!missing.isEmpty() || gone > 0 || alone > 0)) {
@@ -85,7 +85,8 @@ final class SavedLinks {
 
     private static Map<String, byte[]> read(RecordFile file) {
         try {
-            return file.read();
+            Map<String, byte[]> saved = file.read();
+            return saved.containsKey(FOUND_ALONE) ? saved : new HashMap<>();
         } catch (IOException e) {
             log.warn("read: found again", e);
             return new HashMap<>();
@@ -95,7 +96,7 @@ final class SavedLinks {
     // another one once something that makes the video like others changed
     private static int fingerprint(VideoLikeness.Features video) {
         return Arrays.hashCode(new Object[]{video.path, video.width, video.height, video.size, video.modified,
-                Arrays.hashCode(video.picture)});
+                Arrays.hashCode(video.picture), Arrays.hashCode(video.screenshots)});
     }
 
     private static byte[] encode(Neighbours neighbours, int fingerprint, List<Long> ids) {

@@ -22,26 +22,30 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
  * A file of bytes by key, to keep what takes long to work out. Records are added at its end; the last one
- * of a key counts. What was cut off, by the end of the process, is dropped.
+ * of a key counts. What was cut off, by the end of the process, is dropped. One process adds records, others
+ * can read them meanwhile.
  */
 final class RecordFile {
 
     private static final int FORMAT = 0x4e4f5601;
 
     private final File mFile;
+    // where the last whole record ended when it was read, if something else came after it
+    private long mCutAt = -1;
 
     RecordFile(File file) {
         mFile = file;
     }
 
-    /** @return the last record of each key, none if there is no such file */
+    /** @return the last record of each key, in the order they were added, none if there is no such file */
     Map<String, byte[]> read() throws IOException {
-        Map<String, byte[]> records = new HashMap<>();
+        Map<String, byte[]> records = new LinkedHashMap<>();
+        mCutAt = -1;
         if (!mFile.exists()) return records;
         ByteBuffer file = ByteBuffer.wrap(readAll());
         int end = 0;
@@ -60,7 +64,7 @@ final class RecordFile {
                 end = file.position();
             }
         }
-        if (end < file.capacity()) cut(end);
+        if (end < file.capacity()) mCutAt = end;
         return records;
     }
 
@@ -73,14 +77,14 @@ final class RecordFile {
         return bytes.toByteArray();
     }
 
-    private void cut(int end) throws IOException {
-        try (RandomAccessFile file = new RandomAccessFile(mFile, "rw")) {
-            file.setLength(end);
-        }
-    }
-
     /** Adds records, to a file that was read first if it was there. */
     void append(Map<String, byte[]> records) throws IOException {
+        if (mCutAt >= 0) {
+            try (RandomAccessFile file = new RandomAccessFile(mFile, "rw")) {
+                file.setLength(mCutAt);
+            }
+            mCutAt = -1;
+        }
         write(mFile, true, records);
     }
 
@@ -89,6 +93,7 @@ final class RecordFile {
         File written = new File(mFile.getPath() + ".new");
         write(written, false, records);
         if (!written.renameTo(mFile)) throw new IOException("not renamed: " + written);
+        mCutAt = -1;
     }
 
     private static void write(File file, boolean append, Map<String, byte[]> records) throws IOException {

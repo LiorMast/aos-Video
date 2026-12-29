@@ -18,8 +18,10 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -46,7 +48,7 @@ public class SavedLinksTest {
 
     private void add(long id, String words) {
         mIds.add(id);
-        mVideos.add(new VideoLikeness.Features("/v/" + words + " " + id + ".mp4", 0, 0, 0, id * 1000, null));
+        mVideos.add(new VideoLikeness.Features("/v/" + words + " " + id + ".mp4", 0, 0, 0, id * 1000, null, null));
     }
 
     private List<Neighbours> find() {
@@ -83,12 +85,35 @@ public class SavedLinksTest {
     public void aNewVideoAndAChangedOneGetTheirOwnLinksOnly() {
         find();
         add(5000, "beach city");
-        mVideos.set(7, new VideoLikeness.Features("/v/lake 1007.mp4", 0, 0, 0, 12345, null));
+        mVideos.set(7, new VideoLikeness.Features("/v/lake 1007.mp4", 0, 0, 0, 12345, null, null));
         List<Neighbours> links = find();
         assertEquals(2, mFound.get());
         assertEquals(5, links.get(300).videos.length);
         find();
         assertEquals("saved too", 0, mFound.get());
+    }
+
+    @Test
+    public void aVideoWithNewScreenshotsGetsItsOwnLinks() {
+        find();
+        VideoLikeness.Features before = mVideos.get(7);
+        mVideos.set(7, new VideoLikeness.Features(before.path, 0, 0, 0, before.modified, null, new byte[Screenshots.LENGTH]));
+        find();
+        assertEquals(1, mFound.get());
+    }
+
+    @Test
+    public void linksThatAnotherWayToCompareFoundAreFoundAgain() throws IOException {
+        find();
+        Map<String, byte[]> before = mFile.read();
+        before.keySet().removeIf(key -> key.endsWith(" " + VideoLikeness.VERSION));
+        assertEquals("the videos and nothing else", 300, before.size());
+        before.put("alone " + (VideoLikeness.VERSION - 1), new byte[4]);
+        mFile.write(before);
+        find();
+        assertEquals(300, mFound.get());
+        find();
+        assertEquals(0, mFound.get());
     }
 
     @Test

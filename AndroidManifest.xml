@@ -1396,6 +1396,12 @@
             android:enabled="true"
             tools:ignore="ExportedService"/>
 
+        <!-- Takes screenshots of the library videos while charging, to compare them -->
+        <service
+            android:name=".recommendations.ScreenshotsJob"
+            android:process=":scanner"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
+
         <!-- Service doing the import -->
         <service android:name="com.archos.mediaprovider.video.VideoStoreImportService"/>
             <!--android:foregroundServiceType="dataSync"/>-->

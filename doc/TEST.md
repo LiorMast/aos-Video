@@ -222,11 +222,15 @@ On a device: the row under the categories scrolls sideways without turning to th
 
 The method and its results are in `CATEGORY_SUGGESTIONS.md`.
 
-- `VideoLikenessTest`, `LabelSpreadingTest`, `SuggestionGroupsTest` (plain JUnit): each clue alone finds the right videos; the spreading gives values worked out by hand, reaches a neighbour's neighbour, never suggests a category the video has nor counts it for itself, and moves up the ones that go with it; groups share their first suggestion and are always the same.
-- `PictureEdgesTest` (Robolectric, real pictures): what a thumbnail looks like, whatever its size and brightness; unreadable files.
+- `VideoLikenessTest` (plain JUnit): each clue alone finds the right videos; the same intro or outro is found at another moment, the middle only at the same one; black pictures and a look that many videos have tell nothing.
+- `LabelSpreadingTest` (plain JUnit): the spreading gives values worked out by hand, reaches a neighbour's neighbour, never suggests a category the video has nor counts it for itself, and moves up the ones that go with it; a refused category is less likely for the videos like that one and, slightly, everywhere, and the other ones stay as they are.
+- `SuggestionGroupsTest` (plain JUnit): groups share their first suggestion and are always the same; none is bigger than asked for, a big one is cut in about equal parts around its surest videos, each video is in exactly one.
+- `ScreenshotTimesTest`, `ScreenshotsTest`, `SavedScreenshotsTest`: the 9 moments, also of short videos and without a duration; each video gets its screenshots once, a next time goes on from there, a video that can't be read or ends the process twice is left alone and the ones next to it are not, nothing is marked while a share or folder is gone, and the rest is for later once several fail in a row.
+- `ScreenshotsJobTest` (Robolectric): when it runs, which videos it takes and in which order, that it waits during playback, goes on seconds after a video that hangs, by a deadline, but an hour later if the server gave nothing before; which folder is missing on the way to a video.
+- `PictureEdgesTest` (Robolectric, real pictures): what a picture looks like, whatever its size and brightness; blank pictures; unreadable files.
 - `RecordFileTest`, `SavedLinksTest`, `SavedPicturesTest`, `ParallelTest` (plain JUnit): what is kept in files gives the same as working everything out, also when the end of a file is cut off; only what is new is worked out, and everything once 1% changed.
-- `CategorySuggestionsTest` (Robolectric, on the real schemas): videos with and without categories, refused ones, hidden videos, changes taken into account; automatic categories only for videos without any and after the file name rules, not spreading, not given again once removed, and nothing done when nothing changed; the pills of the details page.
-- `CategorySuggestionsActivityTest` (Robolectric): the lists, ticking, giving a category, "Not these", the switch, Keep and Remove, and Undo.
+- `CategorySuggestionsTest` (Robolectric, on the real schemas): videos without categories, with some and with many, refused ones, hidden videos, changes taken into account, screenshots a thousand at a time; automatic categories only for videos without any, only the surest, and after the file name rules, not spreading, not given again once removed, and nothing done when nothing changed; the pills of the details page.
+- `CategorySuggestionsActivityTest` (Robolectric): the lists, the size of the groups, ticking, giving a category, the x of one suggestion, "Not these", the switch, Keep and Remove, and Undo.
 - `VideoTagsDbTest`: automatic categories next to the user's and the rules', through links too; what is taken back is exactly what was there.
 - `CategorySuggestionsAccuracyTest`: how often the suggestions are right on a real library. Skipped unless a folder is given; its input is personal, never commit it, and it prints totals only:
 
@@ -234,9 +238,9 @@ The method and its results are in `CATEGORY_SUGGESTIONS.md`.
 ./gradlew testNoamazonDebugUnitTest --tests '*CategorySuggestionsAccuracyTest' -i -Dnova.test.suggestionsLibrary=/absolute/path/to/folder
 ```
 
-The folder has `media.db`, `video_tags_db` and `app_image_thumbs/` from the archives of `build-apk.sh --backup`, and in `earlier/`, if any, older `video_tags_db` files of the same library.
+The folder has `media.db`, `video_tags_db` and `app_image_thumbs/` from the archives of `build-apk.sh --backup`, in `earlier/`, if any, older `video_tags_db` files of the same library, and if there is one, the file `files/category_suggestions/screenshots` of the app (`run-as`, debug builds).
 
-On a device: the first opening of the page shows its progress; giving a category to a group and Undo leave the tags as they were; a long press on a video opens its details page, which has the pills; both orientations.
+On a device: the first opening of the page shows its progress; giving a category to a group, refusing one with its x, on both pages, and Undo leave the tags as they were; the screenshots go on while it charges, stop when it is unplugged and go on after that, and with the screen off they go on seconds after a video that hangs (`giveUp` in the log); a long press on a video opens its details page, which has the pills; both orientations.
 
 ## CLI Track Selection Extraction Tool
 

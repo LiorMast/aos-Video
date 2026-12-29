@@ -18,6 +18,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.MenuItem;
 import android.view.View;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.annotation.PluralsRes;
@@ -59,7 +60,7 @@ public class CategorySuggestionsActivity extends AppCompatActivity implements Re
 
     private static final int PROGRESS_INTERVAL_MS = 300;
     // how long a change can be taken back: a whole group may have changed
-    private static final int UNDO_MS = 8000;
+    static final int UNDO_MS = 8000;
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final Runnable mShowProgress = this::showProgress;
@@ -113,7 +114,43 @@ public class CategorySuggestionsActivity extends AppCompatActivity implements Re
             CategorySuggestions.setAutomatic(this, checked);
             if (checked) addAutomatically();
         });
+        setUpGroupSize();
         load();
+    }
+
+    private void setUpGroupSize() {
+        TextView text = findViewById(R.id.group_size_text);
+        SeekBar slider = findViewById(R.id.group_size);
+        slider.setMax(CategorySuggestions.MAX_GROUP_SIZE - CategorySuggestions.MIN_GROUP_SIZE);
+        slider.setProgress(CategorySuggestions.getGroupSize(this) - CategorySuggestions.MIN_GROUP_SIZE);
+        text.setText(getString(R.string.category_suggestions_group_size, getSize(slider)));
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                text.setText(getString(R.string.category_suggestions_group_size, getSize(bar)));
+                if (fromUser && !bar.isPressed()) choose(bar); // with a key: there is nothing to let go of
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+                choose(bar);
+            }
+
+            private void choose(SeekBar bar) {
+                if (getSize(bar) == CategorySuggestions.getGroupSize(bar.getContext())) return;
+                CategorySuggestions.setGroupSize(bar.getContext(), getSize(bar));
+                load();
+            }
+        });
+    }
+
+    // a slider starts at 0 on old Androids
+    private static int getSize(SeekBar slider) {
+        return slider.getProgress() + CategorySuggestions.MIN_GROUP_SIZE;
     }
 
     private void load() {
@@ -150,6 +187,10 @@ public class CategorySuggestionsActivity extends AppCompatActivity implements Re
             for (int list : new int[]{WITHOUT, WITH}) if (mTabs.getTabAt(list).getText() == null) showCount(list, 0);
             return;
         }
+        CategorySuggestions.Progress screenshots = mReview.screenshots;
+        TextView text = findViewById(R.id.screenshots);
+        text.setVisibility(screenshots == null ? View.GONE : View.VISIBLE);
+        if (screenshots != null) text.setText(getString(screenshots.text, screenshots.done, screenshots.total));
         // stays while it is empty, for the last change to be taken back
         if (mTabs.getTabCount() == ADDED && !mReview.added.isEmpty()) mTabs.addTab(mTabs.newTab(), false);
         for (int list = 0; list < mTabs.getTabCount(); list++) {
@@ -198,37 +239,47 @@ public class CategorySuggestionsActivity extends AppCompatActivity implements Re
                     getString(R.string.video_tags_pill_add, category.name),
                     v -> change(group, R.plurals.category_suggestions_given, category.name,
                             context -> VideoTagsDb.INSTANCE.give(context, group.ticked, category.id)));
+            CategoryPills.addCross(pill, getString(R.string.category_suggestions_refuse_one, category.name),
+                    v -> change(group, group.withoutSuggestion(category), R.plurals.category_suggestions_refused_one, category.name,
+                            context -> VideoTagsDb.INSTANCE.refuse(context, toTicked(group, Collections.singletonList(category)))));
             CategoryPills.openSettingsOnLongPress(pill, category.id);
         }
         addPill(pills, R.string.category_suggestions_other, v -> editCategories(group));
         if (!group.suggestions.isEmpty())
             addPill(pills, R.string.category_suggestions_refuse, v -> change(group, R.plurals.category_suggestions_refused, null,
-                    context -> VideoTagsDb.INSTANCE.refuse(context, suggestions(group))));
+                    context -> VideoTagsDb.INSTANCE.refuse(context, toTicked(group, group.suggestions))));
     }
 
     private void addPill(ChipGroup pills, int text, View.OnClickListener onClick) {
         CategoryPills.add(pills, getString(text), false, getString(text), onClick);
     }
 
-    /** @return the suggested categories by ticked video */
-    private static Map<String, List<Long>> suggestions(ReviewGroup group) {
-        List<Long> ids = group.suggestions.stream().map(category -> category.id).collect(Collectors.toList());
-        Map<String, List<Long>> suggestions = new HashMap<>();
-        for (String path : group.ticked) suggestions.put(path, ids);
-        return suggestions;
+    /** @return these categories by ticked video */
+    private static Map<String, List<Long>> toTicked(ReviewGroup group, List<VideoTagsDb.Category> categories) {
+        List<Long> ids = categories.stream().map(category -> category.id).collect(Collectors.toList());
+        Map<String, List<Long>> byVideo = new HashMap<>();
+        for (String path : group.ticked) byVideo.put(path, ids);
+        return byVideo;
+    }
+
+    /** Changes the ticked videos of the group, which then leave it. */
+    private void change(ReviewGroup group, @PluralsRes int done, String category, Function<Context, VideoTagsDb.Undo> change) {
+        change(group, group.withoutTicked(), done, category, change);
     }
 
     /**
-     * Changes the ticked videos of the group in the background; they leave it.
+     * Changes the ticked videos of the group in the background.
+     * @param rest what takes the place of the group
      * @param done what to tell then, with how many videos there are and the category if any
      */
-    private void change(ReviewGroup group, @PluralsRes int done, String category, Function<Context, VideoTagsDb.Undo> change) {
+    private void change(ReviewGroup group, List<ReviewGroup> rest, @PluralsRes int done, String category,
+                        Function<Context, VideoTagsDb.Undo> change) {
         CategorySuggestions.Review review = mReview;
         List<ReviewGroup> groups = getGroups(mTabs.getSelectedTabPosition());
         int place = groups.indexOf(group);
         int videos = group.ticked.size();
         String text = getResources().getQuantityString(done, videos, videos, category);
-        ReviewGroup rest = leave(groups, group);
+        replace(groups, group, rest);
         CategorySuggestions.change(this, change, undo -> {
             if (isDestroyed()) return;
             if (undo == null) { // e.g. the category was deleted meanwhile
@@ -240,30 +291,25 @@ public class CategorySuggestionsActivity extends AppCompatActivity implements Re
                     VideoTagsDb.INSTANCE.undo(context, undo);
                     return undo;
                 }, undone -> { });
-                if (review != mReview || rest != null && !groups.contains(rest)) {
+                if (review != mReview || !groups.containsAll(rest)) {
                     load();
                     return;
                 }
                 // only this group: others may have changed since
-                if (rest != null) groups.set(groups.indexOf(rest), group);
-                else groups.add(Math.min(place, groups.size()), group);
+                int now = rest.isEmpty() ? Math.min(place, groups.size()) : groups.indexOf(rest.get(0));
+                groups.removeAll(rest);
+                groups.add(now, group);
                 show();
             }).show();
         });
     }
 
-    /**
-     * The ticked videos of the group are done.
-     * @return the group of the others, which takes its place, or null if there are none
-     */
-    private ReviewGroup leave(List<ReviewGroup> groups, ReviewGroup group) {
+    private void replace(List<ReviewGroup> groups, ReviewGroup group, List<ReviewGroup> rest) {
         int place = groups.indexOf(group);
-        ReviewGroup rest = group.withoutTicked();
-        if (rest == null) groups.remove(place);
-        else groups.set(place, rest);
+        groups.remove(place);
+        groups.addAll(place, rest);
         mChanged = true;
         show();
-        return rest;
     }
 
     private void editCategories(ReviewGroup group) {
@@ -282,7 +328,7 @@ public class CategorySuggestionsActivity extends AppCompatActivity implements Re
             @Override
             public void onClosed() {
                 mDialog = null;
-                if (mEdited && !isDestroyed()) leave(groups, group);
+                if (mEdited && !isDestroyed()) replace(groups, group, group.withoutTicked());
             }
         });
         mDialog.show();

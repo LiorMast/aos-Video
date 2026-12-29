@@ -350,7 +350,6 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
 
     //
     private CardView mButtonsContainer;
-    private Button mScrapButton;
     private Button mIndexButton;
 
     //titlebars
@@ -561,8 +560,6 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
         mGenreTextView = (TextView) mRoot.findViewById(R.id.scrap_genre);
         mCastTextView = (TextView) mRoot.findViewById(R.id.scrap_cast);
         mCastTextViewTitle = (TextView) mRoot.findViewById(R.id.scrap_cast_title);
-        mScrapButton = (Button) mRoot.findViewById(R.id.scrap_button);
-        mScrapButton.setOnClickListener(this);
         mScrapDirector =(TextView) mRoot.findViewById(R.id.scrap_director);
         mScrapDirectorTitle =(TextView) mRoot.findViewById(R.id.scrap_director_title);
         mScrapWriter =(TextView) mRoot.findViewById(R.id.scrap_writer);
@@ -1262,22 +1259,14 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
     }
 
     private void goToNotIndexed() {
-        if (UriUtils.isIndexable(mCurrentVideo.getFileUri())) {
-            mIndexButton.setVisibility(View.VISIBLE);
-            mButtonsContainer.setVisibility(View.VISIBLE);
-        }
-        else
-            mButtonsContainer.setVisibility(View.GONE);
+        mButtonsContainer.setVisibility(UriUtils.isIndexable(mCurrentVideo.getFileUri()) ? View.VISIBLE : View.GONE);
         mScraperContainer.setVisibility(View.GONE);
-        mScrapButton.setVisibility(View.GONE);
         mScraperPlotContainer.setVisibility(View.GONE);
     }
 
     private void goToIndexed() {
         if (log.isDebugEnabled()) log.debug("goToIndexed");
-        if(mCurrentVideo.hasScraperData())
-            mButtonsContainer.setVisibility(View.GONE);
-        mIndexButton.setVisibility(View.GONE);
+        mButtonsContainer.setVisibility(View.GONE);
         mScraperContainer.setVisibility(View.GONE);
         if(mCurrentVideo.isWatched())
             addMenu(0, R.string.mark_as_not_watched, 0, R.string.mark_as_not_watched);
@@ -1310,17 +1299,13 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
     }
     private void goToNotScraped() {
         if (log.isDebugEnabled()) log.debug("goToNotScraped");
-        mButtonsContainer.setVisibility(View.VISIBLE);
         mScraperContainer.setVisibility(View.GONE);
-        mScrapButton.setVisibility(View.VISIBLE);
         mScraperPlotContainer.setVisibility(View.GONE);
         mColor = ThemeManager.getInstance(getActivity()).getDetailsPrimaryColor();
     }
 
     private void goToScraped() {
         if (log.isDebugEnabled()) log.debug("goToScraped");
-        mButtonsContainer.setVisibility(View.GONE);
-        mScrapButton.setVisibility(View.GONE);
         mScraperContainer.setVisibility(View.VISIBLE);
         mScraperPlotContainer.setVisibility(View.VISIBLE);
 
@@ -1488,11 +1473,6 @@ public class VideoInfoActivityFragment extends Fragment implements LoaderManager
             if (log.isDebugEnabled()) log.debug("onClick: mIndexButton {}", mCurrentVideo.getFileUri());
             VideoStore.requestIndexing(mCurrentVideo.getFileUri(), getActivity());
 
-        }else if(view == mScrapButton) {
-            if (log.isDebugEnabled()) log.debug("onClick: mScrapButton {}", mCurrentVideo.getFileUri());
-            Intent intent = new Intent(getActivity(), VideoInfoScraperActivity.class);
-            intent.putExtra(VideoInfoScraperActivity.EXTRA_VIDEO, mCurrentVideo);
-            startActivity(intent);
         }
         else if(view == mFileInfoHeader){
             // toogleVisibility(mFileInfoHeader, mFileInfoContent);

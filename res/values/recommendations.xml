@@ -7,8 +7,8 @@
     <integer name="recommended_weight_habits_default">25</integer>
 
     <dimen name="recommended_item_padding">4dip</dimen>
-    <dimen name="recommended_row_item_width">240dip</dimen>
-    <dimen name="recommended_row_image_height">130dip</dimen>
+    <dimen name="recommended_row_item_width">290dip</dimen>
+    <dimen name="recommended_row_image_height">163dip</dimen>
     <!-- at least: the columns of the page share the width -->
     <dimen name="recommended_page_item_width">260dip</dimen>
 </resources>

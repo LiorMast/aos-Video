@@ -33,6 +33,7 @@ import java.util.Arrays;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -56,6 +57,22 @@ public class PictureEdgesTest {
         int[] pixels = new int[100 * 60];
         Arrays.fill(pixels, Color.rgb(90, 120, 40));
         assertArrayEquals(new byte[PictureEdges.LENGTH], PictureEdges.of(pixels, 100, 60));
+    }
+
+    @Test
+    public void aPictureThatIsAllButPlainIsBlank() {
+        int[] pixels = new int[320 * 180];
+        for (int i = 0; i < pixels.length; i++) pixels[i] = Color.rgb(i / 320 / 60, 2, i % 320 / 100); // hardly any light
+        assertTrue(PictureEdges.isBlank(PictureEdges.of(pixels, 320, 180), 0));
+        assertTrue(PictureEdges.isBlank(new byte[3 * PictureEdges.LENGTH], 2 * PictureEdges.LENGTH));
+        // a small logo on black is something
+        for (int y = 80; y < 100; y++) for (int x = 140; x < 180; x++) pixels[y * 320 + x] = Color.WHITE;
+        byte[] logo = PictureEdges.of(pixels, 320, 180);
+        assertFalse(PictureEdges.isBlank(logo, 0));
+        byte[] two = new byte[2 * PictureEdges.LENGTH];
+        System.arraycopy(logo, 0, two, PictureEdges.LENGTH, logo.length);
+        assertTrue(PictureEdges.isBlank(two, 0));
+        assertFalse(PictureEdges.isBlank(two, PictureEdges.LENGTH));
     }
 
     @Test
@@ -93,6 +110,22 @@ public class PictureEdgesTest {
         byte[] tiny = PictureEdges.of(split(11, 7, 4), 11, 7);
         assertEquals(PictureEdges.LENGTH, tiny.length);
         for (int i = 0; i < big.length; i++) assertEquals(big[i] & 0xff, small[i] & 0xff, 3);
+    }
+
+    @Test
+    public void aBigPictureGivesAboutTheSameFromAPartOfItsPoints() {
+        // slanted stripes, 1920 x 1080
+        int[] pixels = new int[1920 * 1080];
+        for (int i = 0; i < pixels.length; i++) pixels[i] = (i % 1920 + i / 1920 / 2) / 300 % 2 == 0 ? Color.BLACK : Color.WHITE;
+        byte[] all = PictureEdges.of(pixels, 1920, 1080);
+        byte[] some = PictureEdges.of(Bitmap.createBitmap(pixels, 1920, 1080, Bitmap.Config.ARGB_8888));
+        double product = 0, allSquares = 0, someSquares = 0;
+        for (int i = 0; i < all.length; i++) {
+            product += (all[i] & 0xff) * (some[i] & 0xff);
+            allSquares += (all[i] & 0xff) * (all[i] & 0xff);
+            someSquares += (some[i] & 0xff) * (some[i] & 0xff);
+        }
+        assertEquals("cosine", 1, product / Math.sqrt(allSquares * someSquares), 0.01);
     }
 
     @Test

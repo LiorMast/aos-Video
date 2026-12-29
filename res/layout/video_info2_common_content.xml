@@ -54,16 +54,6 @@
             android:layout_width="match_parent"
             android:orientation="vertical">
             <Button
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal|bottom"
-                android:text="@string/leanback_scrap"
-                android:id="@+id/scrap_button"
-                android:layout_centerHorizontal="true"
-                android:layout_alignParentStart="false"
-                android:background="@drawable/transparent_ripple"
-                android:visibility="visible" />
-            <Button
 
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

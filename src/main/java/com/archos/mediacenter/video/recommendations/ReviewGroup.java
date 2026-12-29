@@ -16,6 +16,7 @@ import com.archos.mediacenter.video.browser.adapters.object.Video;
 import com.archos.mediacenter.video.utils.VideoTagsDb;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -36,10 +37,26 @@ final class ReviewGroup {
         this.ticked = ticked;
     }
 
-    /** @return the videos that are not ticked, or null if there are none */
-    ReviewGroup withoutTicked() {
-        List<Video> left = new ArrayList<>();
-        for (Video video : videos) if (!ticked.contains(video.getFilePath())) left.add(video);
-        return left.isEmpty() ? null : new ReviewGroup(suggestions, left, new HashSet<>());
+    /** @return a group of the videos that are not ticked, if there are any */
+    List<ReviewGroup> withoutTicked() {
+        List<Video> left = getVideos(false);
+        return left.isEmpty() ? Collections.emptyList()
+                : Collections.singletonList(new ReviewGroup(suggestions, left, new HashSet<>()));
+    }
+
+    /** @return what the group becomes when that suggestion is refused for its ticked videos: they stay for the other ones */
+    List<ReviewGroup> withoutSuggestion(VideoTagsDb.Category refused) {
+        List<ReviewGroup> groups = new ArrayList<>();
+        List<VideoTagsDb.Category> others = new ArrayList<>(suggestions);
+        others.remove(refused);
+        if (!others.isEmpty()) groups.add(new ReviewGroup(others, getVideos(true), new HashSet<>(ticked)));
+        groups.addAll(withoutTicked());
+        return groups;
+    }
+
+    private List<Video> getVideos(boolean areTicked) {
+        List<Video> found = new ArrayList<>();
+        for (Video video : videos) if (ticked.contains(video.getFilePath()) == areTicked) found.add(video);
+        return found;
     }
 }

@@ -61,7 +61,8 @@ import static org.junit.Assume.assumeTrue;
  * The folder has media.db, video_tags_db and app_image_thumbs/ (from the archives of build-apk.sh
  * --backup), and in earlier/, if any, video_tags_db files of the same library from before. They are copied
  * before they are opened. With the pictures file a device made (cache/category_suggestions/pictures of the
- * app) its values are used instead of the thumbnails. doc/CATEGORY_SUGGESTIONS.md has the results to compare with.
+ * app) its values are used instead of the thumbnails, and with the screenshots file (files/category_suggestions/
+ * screenshots of the app) those are compared too. doc/CATEGORY_SUGGESTIONS.md has the results to compare with.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, application = android.app.Application.class)
@@ -119,13 +120,17 @@ public class CategorySuggestionsAccuracyTest {
         if (sPictures == null) sPictures = files.parallelStream().map(row -> !thumbnails.containsKey(row[0]) ? null
                 : device != null ? device.get(thumbnails.get(row[0]))
                 : PictureEdges.read(new File(mLibrary, "app_image_thumbs/" + thumbnails.get(row[0])))).collect(Collectors.toList());
+        Map<String, byte[]> screenshots = new SavedScreenshots(mLibrary).read();
         for (int i = 0; i < files.size(); i++) {
             String[] row = files.get(i);
-            mVideos.add(features(row, row[1], sPictures.get(i)));
-            mMasked.add(features(row, mask(row[1], rules), sPictures.get(i)));
+            byte[] taken = screenshots.get(SavedScreenshots.key(row[1], size(row)));
+            if (taken != null && taken.length == 0) taken = null;
+            mVideos.add(features(row, row[1], sPictures.get(i), taken));
+            mMasked.add(features(row, mask(row[1], rules), sPictures.get(i), taken));
         }
-        System.out.printf("%d videos, %d with a picture, %d categories%n", mVideos.size(),
-                sPictures.stream().filter(picture -> picture != null).count(), mCategoryIds.size());
+        System.out.printf("%d videos, %d with a thumbnail, %d with screenshots, %d categories%n", mVideos.size(),
+                sPictures.stream().filter(picture -> picture != null).count(),
+                mVideos.stream().filter(video -> video.screenshots != null).count(), mCategoryIds.size());
     }
 
     /** Every category of a fifth of the videos hidden at a time: are they found again? */
@@ -218,18 +223,63 @@ public class CategorySuggestionsAccuracyTest {
         }
     }
 
-    private static float[][] suggest(List<VideoLikeness.Features> videos, int[][] categories) {
+    /**
+     * The categories of 3000 videos hidden, and the wrong suggestions of half of them refused: are the ones of
+     * the other half better?
+     */
+    @Test
+    public void learnsFromWhatTheUserRefuses() {
+        int[][] all = categories(mTags);
+        List<Integer> hidden = IntStream.range(0, all.length).filter(video -> all[video].length > 0).boxed().collect(Collectors.toList());
+        Collections.shuffle(hidden, new Random(3));
+        hidden = hidden.subList(0, Math.min(3000, hidden.size()));
+        int[][] known = all.clone();
+        List<VideoLikeness.Features> videos = new ArrayList<>(mVideos);
+        for (int video : hidden) {
+            known[video] = NONE;
+            videos.set(video, mMasked.get(video));
+        }
+        List<Neighbours> closest = closest(videos);
+        int[][] refused = new int[all.length][0];
+        float[][] before = suggest(closest, known, refused);
+        List<Integer> reviewed = hidden.subList(0, hidden.size() / 2);
+        List<Integer> others = hidden.subList(hidden.size() / 2, hidden.size());
+        for (int video : reviewed) {
+            Set<Integer> right = Arrays.stream(all[video]).boxed().collect(Collectors.toSet());
+            refused[video] = IntStream.range(0, before[video].length)
+                    .filter(category -> before[video][category] >= CategorySuggestions.getLimit(0) && !right.contains(category)).toArray();
+        }
+        float[][] after = suggest(closest, known, refused);
+        Score without = new Score();
+        Score with = new Score();
+        for (int video : others) {
+            without.add(before[video], all[video]);
+            with.add(after[video], all[video]);
+        }
+        without.print("nothing refused");
+        with.print(Arrays.stream(refused).mapToInt(categories -> categories.length).sum() + " refused");
+        assertTrue(with.first() > without.first() - 0.005);
+    }
+
+    private static List<Neighbours> closest(List<VideoLikeness.Features> videos) {
         VideoLikeness likeness = new VideoLikeness(videos);
-        List<Neighbours> closest = IntStream.range(0, videos.size()).parallel()
+        return IntStream.range(0, videos.size()).parallel()
                 .mapToObj(video -> likeness.closest(video, LINKS)).collect(Collectors.toList());
+    }
+
+    private static float[][] suggest(List<VideoLikeness.Features> videos, int[][] categories) {
+        return suggest(closest(videos), categories, new int[categories.length][0]);
+    }
+
+    private static float[][] suggest(List<Neighbours> closest, int[][] categories, int[][] refused) {
         int count = Arrays.stream(categories).flatMapToInt(Arrays::stream).max().orElse(0) + 1;
-        LabelSpreading spreading = new LabelSpreading(closest, categories, count);
+        LabelSpreading spreading = new LabelSpreading(closest, categories, refused, count);
         return IntStream.range(0, categories.length).mapToObj(spreading::confidences).toArray(float[][]::new);
     }
 
     /** How often the suggestions are right: the first one, and the ones that are that sure. */
     private static final class Score {
-        private static final float[] SURE = {0.3f, 0.4f, 0.5f, 0.6f, 0.7f};
+        private static final float[] SURE = {0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f};
         private int mCount;
         private int mFirst;
         private final int[] mSure = new int[SURE.length];
@@ -333,9 +383,13 @@ public class CategorySuggestionsAccuracyTest {
         return "/" + masked.toString().replace('/', ' ') + (extension > 0 ? name.substring(extension) : "");
     }
 
-    private static VideoLikeness.Features features(String[] row, String path, byte[] picture) {
-        return new VideoLikeness.Features(path, number(row[2]), number(row[3]), Long.parseLong(row[4] == null ? "0" : row[4]),
-                Long.parseLong(row[5] == null ? "0" : row[5]), picture);
+    private static VideoLikeness.Features features(String[] row, String path, byte[] picture, byte[] screenshots) {
+        return new VideoLikeness.Features(path, number(row[2]), number(row[3]), size(row),
+                Long.parseLong(row[5] == null ? "0" : row[5]), picture, screenshots);
+    }
+
+    private static long size(String[] row) {
+        return row[4] == null ? 0 : Long.parseLong(row[4]);
     }
 
     private static int number(String text) {

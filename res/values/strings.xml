@@ -1007,7 +1007,9 @@
     <string name="category_suggestions_review">Review added (%1$d)</string>
     <!-- Suggested categories page: switch, and what it does -->
     <string name="category_suggestions_automatic">Add the sure ones by itself</string>
-    <string name="category_suggestions_automatic_summary">Only to videos without categories, when a suggestion is at least 60 percent sure. Expect about 1 in 10 to be wrong; you can check them here.</string>
+    <string name="category_suggestions_automatic_summary">Only to videos without categories, when a suggestion is at least 70 percent sure. Expect about 1 in 10 to be wrong; you can check them here.</string>
+    <!-- Suggested categories page: slider -->
+    <string name="category_suggestions_group_size">Videos in a group: %1$d</string>
     <!-- Suggested categories page: title of a group of videos that are alike. %1$d is how many there are, %2$d how many are ticked -->
     <plurals name="category_suggestions_group">
         <item quantity="one">%1$d video, %2$d ticked</item>
@@ -1023,6 +1025,8 @@
     <string name="category_suggestions_other">Other…</string>
     <!-- Suggested categories page, for the ticked videos: these categories are not suggested again -->
     <string name="category_suggestions_refuse">Not these</string>
+    <!-- Suggested categories: the cross of a suggestion (accessibility). %1$s is the category -->
+    <string name="category_suggestions_refuse_one">Don\'t suggest %1$s</string>
     <!-- Suggested categories page, for the ticked videos that were given a category automatically -->
     <string name="category_suggestions_keep">Keep</string>
     <string name="category_suggestions_remove">Remove</string>
@@ -1034,6 +1038,10 @@
     <plurals name="category_suggestions_refused">
         <item quantity="one">Not suggested again for %1$d video</item>
         <item quantity="other">Not suggested again for %1$d videos</item>
+    </plurals>
+    <plurals name="category_suggestions_refused_one">
+        <item quantity="one">%2$s not suggested again for %1$d video</item>
+        <item quantity="other">%2$s not suggested again for %1$d videos</item>
     </plurals>
     <plurals name="category_suggestions_kept">
         <item quantity="one">%1$d video kept</item>
@@ -1057,6 +1065,8 @@
     <string name="category_suggestions_add">+ %1$s</string>
     <!-- Suggested categories, while they are worked out: how many of the videos are done -->
     <string name="category_suggestions_thumbnails">Reading the thumbnails: %1$d of %2$d</string>
+    <!-- Suggested categories page: how many of the videos had screenshots taken of them so far -->
+    <string name="category_suggestions_screenshots">Screenshots: %1$d of %2$d videos. They are taken while the device charges, and make the suggestions better.</string>
     <string name="category_suggestions_comparing">Comparing the videos: %1$d of %2$d</string>
     <!-- Page of the similar videos: shown when the three sliders of their settings are at 0 -->
     <string name="recommended_no_weight">Categories, file names and watching habits are all at 0. Raise one of them in Preferences, Similar videos.</string>

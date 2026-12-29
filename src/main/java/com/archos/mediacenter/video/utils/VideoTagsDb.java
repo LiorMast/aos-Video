@@ -269,6 +269,14 @@ public enum VideoTagsDb {
         }
     }
 
+    /** @return a text that changes when the user takes a category off a video, or puts it back */
+    public synchronized String getRefusedState(Context context) {
+        try (Cursor c = db(context).rawQuery("SELECT COUNT(*), MAX(rowid), SUM(category_id) FROM " + EXCLUSIONS, null)) {
+            c.moveToFirst();
+            return c.getLong(0) + " " + c.getLong(1) + " " + c.getLong(2);
+        }
+    }
+
     /**
      * @return the players of the categories of the video that have one (CategoryPlayers: Nova's or an app's
      * package name), in the order of {@link #getCategories}

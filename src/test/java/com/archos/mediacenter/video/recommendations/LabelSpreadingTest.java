@@ -33,9 +33,13 @@ public class LabelSpreadingTest {
 
     private static final Neighbours NOTHING = new Neighbours(new int[0], new float[0]);
 
+    private static LabelSpreading spread(List<Neighbours> links, int[][] categories, int count) {
+        return new LabelSpreading(links, categories, new int[categories.length][0], count);
+    }
+
     // 0 (A) - 1 - 2, and 3 (B) alone
     private static LabelSpreading chain() {
-        return new LabelSpreading(List.of(to(1, 1), to(2, 1), NOTHING, NOTHING), new int[][]{{A}, NONE, NONE, {B}}, 2);
+        return spread(List.of(to(1, 1), to(2, 1), NOTHING, NOTHING), new int[][]{{A}, NONE, NONE, {B}}, 2);
     }
 
     @Test
@@ -49,7 +53,7 @@ public class LabelSpreadingTest {
 
     @Test
     public void aLinkCountsBothWaysHoweverManyTimesItIsGiven() {
-        LabelSpreading both = new LabelSpreading(List.of(to(1, 1),
+        LabelSpreading both = spread(List.of(to(1, 1),
                 new Neighbours(new int[]{0, 2}, new float[]{1, 1}), to(1, 1), NOTHING),
                 new int[][]{{A}, NONE, NONE, {B}}, 2);
         assertArrayEquals(chain().confidences(1), both.confidences(1), 1e-6f);
@@ -58,7 +62,7 @@ public class LabelSpreadingTest {
 
     @Test
     public void theMoreAlikeNeighbourCountsMore() {
-        LabelSpreading spreading = new LabelSpreading(List.of(
+        LabelSpreading spreading = spread(List.of(
                 new Neighbours(new int[]{1, 2}, new float[]{0.6f, 0.2f}), NOTHING, NOTHING),
                 new int[][]{NONE, {A}, {B}}, 2);
         float[] confidences = spreading.confidences(0);
@@ -68,7 +72,7 @@ public class LabelSpreadingTest {
 
     @Test
     public void nothingIsSuggestedWithoutACategorizedVideoInReach() {
-        LabelSpreading spreading = new LabelSpreading(List.of(to(1, 1), NOTHING, NOTHING, NOTHING),
+        LabelSpreading spreading = spread(List.of(to(1, 1), NOTHING, NOTHING, NOTHING),
                 new int[][]{NONE, NONE, NONE, {A}}, 1);
         assertArrayEquals("linked to one without categories", new float[]{0}, spreading.confidences(0), 0);
         assertArrayEquals("no link at all", new float[]{0}, spreading.confidences(2), 0);
@@ -95,14 +99,51 @@ public class LabelSpreadingTest {
             links.add(NOTHING);
             categories[i] = i % 2 == 0 ? new int[]{A, B} : new int[]{c};
         }
-        float[] confidences = new LabelSpreading(links, categories, 3).confidences(0);
+        float[] confidences = spread(links, categories, 3).confidences(0);
         assertEquals(0, confidences[A], 0);
         assertTrue(confidences[B] + " and " + confidences[c], confidences[B] > confidences[c] + 0.05);
     }
 
+    // 0 (A, B) - 1 - 2, 4 more videos with A and one more with B, all alone, and what 2 and the last one refused
+    private static float[] confidencesOfOne(int[] second, int[] last) {
+        List<Neighbours> links = new ArrayList<>(List.of(to(1, 1), to(2, 1), NOTHING));
+        for (int i = 0; i < 5; i++) links.add(NOTHING);
+        return new LabelSpreading(links, new int[][]{{A, B}, NONE, NONE, {A}, {A}, {A}, {A}, {B}},
+                new int[][]{NONE, NONE, second, NONE, NONE, NONE, NONE, last}, 2).confidences(1);
+    }
+
+    @Test
+    public void aRefusedCategoryIsLessLikelyForTheVideosLikeThatOneOnly() {
+        float[] before = confidencesOfOne(NONE, NONE);
+        float[] near = confidencesOfOne(new int[]{A}, NONE);
+        float[] far = confidencesOfOne(NONE, new int[]{A});
+        assertTrue("next to the video", near[A] < far[A] / 2);
+        assertEquals("everywhere a little: 5 videos have it, 1 refusal counts as 2", before[A] * 5 / 7, far[A], 1e-6);
+        assertEquals("the other category stays as it is", before[B], near[B], 0);
+        assertEquals(before[B], far[B], 0);
+        assertTrue(near[A] >= 0);
+    }
+
+    @Test
+    public void aCategoryThatOnlyRefusalsReachIsNotSuggested() {
+        // 0 (B) - 1 - 2, which refused A
+        LabelSpreading spreading = new LabelSpreading(List.of(to(1, 1), to(2, 1), NOTHING, NOTHING),
+                new int[][]{{B}, NONE, NONE, {A}}, new int[][]{NONE, NONE, {A}, NONE}, 2);
+        assertEquals(0, spreading.confidences(1)[A], 0);
+        assertTrue(spreading.confidences(1)[B] > 0.5);
+    }
+
+    @Test
+    public void aCategoryWithoutVideosThatWasRefusedIsNoProblem() {
+        LabelSpreading spreading = new LabelSpreading(List.of(to(1, 1), NOTHING), new int[][]{{A}, NONE},
+                new int[][]{NONE, {B}}, 2);
+        assertEquals(0, spreading.confidences(1)[B], 0);
+        assertTrue(spreading.confidences(1)[A] > 0.5);
+    }
+
     @Test
     public void aLibraryWithoutCategoriesHasNoSuggestion() {
-        LabelSpreading spreading = new LabelSpreading(List.of(to(1, 1), NOTHING), new int[][]{NONE, NONE}, 2);
+        LabelSpreading spreading = spread(List.of(to(1, 1), NOTHING), new int[][]{NONE, NONE}, 2);
         assertArrayEquals(new float[]{0, 0}, spreading.confidences(0), 0);
     }
 }

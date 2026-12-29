@@ -19,9 +19,13 @@ import android.graphics.Bitmap;
 import android.view.ContextThemeWrapper;
 import android.view.View;
 
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.preference.PreferenceManager;
+
 import com.archos.mediacenter.video.R;
 import com.archos.mediacenter.video.utils.VideoTagsDb;
 import com.archos.mediaprovider.video.VideoOpenHelper;
+import com.archos.mediaprovider.video.VideoProvider;
 import com.archos.mediaprovider.video.VideoStore;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
@@ -30,6 +34,7 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
@@ -39,8 +44,11 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -116,6 +124,27 @@ public class CategorySuggestionsTest {
     }
 
     @Test
+    public void aCategoryRefusedForVideosLikeItIsNotSuggested() {
+        for (int i = 1; i <= 7; i++) addVideo(i, "beach");
+        assertEquals(set("Trips", "Summer"), suggested("beach", 7));
+        Map<String, List<Long>> refused = new HashMap<>();
+        for (int i = 1; i <= 6; i++) refused.put(path("beach", i), Collections.singletonList(id("Trips")));
+        VideoTagsDb.Undo undo = mTags.refuse(mContext, refused);
+        assertEquals(set("Summer"), suggested("beach", 7));
+        mTags.undo(mContext, undo);
+        assertEquals(set("Trips", "Summer"), suggested("beach", 7));
+    }
+
+    @Test
+    public void aVideoGetsSuggestionsHoweverManyCategoriesItHas() {
+        // the more it has, the less sure any other one looks
+        assertEquals(0.3f, CategorySuggestions.getLimit(0), 0);
+        assertEquals(0.3f, CategorySuggestions.getLimit(3), 0);
+        assertEquals(0.2f, CategorySuggestions.getLimit(4), 0);
+        assertEquals(0.2f, CategorySuggestions.getLimit(10), 0);
+    }
+
+    @Test
     public void whatChangesIsTakenIntoAccount() {
         addVideo(1, "beach");
         assertEquals(set("Trips", "Summer"), suggested("beach", 1));
@@ -168,6 +197,31 @@ public class CategorySuggestionsTest {
     }
 
     @Test
+    public void noGroupHasMoreVideosThanTheUserChose() {
+        for (int i = 1; i <= 25; i++) addVideo(i, "beach");
+        for (int i = 31; i <= 42; i++) addVideo(i, "x" + "y".repeat(i));
+        assertEquals(10, CategorySuggestions.getGroupSize(mContext));
+        assertGroups(1, 10);
+        CategorySuggestions.setGroupSize(mContext, 50);
+        assertGroups(11, 50);
+        CategorySuggestions.setGroupSize(mContext, 2);
+        assertGroups(1, 2);
+    }
+
+    // the size of the biggest group with a suggestion and of the biggest one without, and that no video is missing
+    private void assertGroups(int atLeast, int atMost) {
+        List<ReviewGroup> groups = CategorySuggestions.review(mContext).withoutCategories;
+        Set<Long> all = new HashSet<>();
+        for (ReviewGroup group : groups) assertTrue(all.addAll(ids(group.videos)));
+        assertEquals(37, all.size());
+        for (boolean suggested : new boolean[]{true, false}) {
+            int biggest = groups.stream().filter(group -> !group.suggestions.isEmpty() == suggested)
+                    .mapToInt(group -> group.videos.size()).max().orElse(0);
+            assertTrue(biggest + " videos", biggest >= atLeast && biggest <= atMost);
+        }
+    }
+
+    @Test
     public void aHiddenVideoIsNotToReview() {
         addVideo(1, "beach");
         addVideo(2, "beach");
@@ -212,6 +266,21 @@ public class CategorySuggestionsTest {
     }
 
     @Test
+    public void aSuggestionThatIsOnlyQuiteSureIsNotAdded() {
+        addVideo(1, "tennis");
+        // refused for videos that are not like it: a little less sure everywhere
+        Map<String, List<Long>> refused = new HashMap<>();
+        for (int i = 0; i < 5; i++) refused.put(path("beach", 100 + i), Collections.singletonList(id("Sport")));
+        VideoTagsDb.Undo undo = mTags.refuse(mContext, refused);
+        setAutomatic(true);
+        assertEquals(0, CategorySuggestions.addAutomatically(mContext));
+        List<ReviewGroup> groups = CategorySuggestions.review(mContext).withoutCategories;
+        assertEquals("sure enough to be ticked", Collections.singleton(path("tennis", 1)), groups.get(0).ticked);
+        mTags.undo(mContext, undo);
+        assertEquals(1, CategorySuggestions.addAutomatically(mContext));
+    }
+
+    @Test
     public void nothingIsWorkedOutAgainUntilSomethingChanges() {
         addVideo(1, "tennis");
         setAutomatic(true);
@@ -247,6 +316,78 @@ public class CategorySuggestionsTest {
         addVideo(50, "z");
         addThumbnail(50, true);
         assertEquals(set("Even"), suggested("z", 50));
+    }
+
+    @Test
+    public void theScreenshotsThatWereTakenAreCompared() throws IOException {
+        // told apart by how they begin only
+        Map<String, Long> videos = new LinkedHashMap<>();
+        Set<String> even = new HashSet<>();
+        // as long as some are missing they count a few at a time, the first ones first
+        for (int id = 41; id > 0; id--) {
+            String word = id == 41 ? "z" : "x" + "y".repeat(id);
+            addVideo(id, word, id == 41 ? new String[0] : id % 2 == 0 ? new String[]{"Even"} : new String[]{"Odd"});
+            videos.put(path(word, id), 1L << word.length());
+            if (id % 2 == 0) even.add(path(word, id));
+        }
+        assertEquals("like no other yet", set(), suggested("z", 41));
+        new SavedScreenshots(ScreenshotsJob.getFolder(mContext)).take(videos, new SavedScreenshots.Source() {
+            @Override
+            public byte[] take(String path) {
+                byte[] values = new byte[Screenshots.LENGTH];
+                // the second picture, black but for every other cell
+                for (int i = 0; i < PictureEdges.LENGTH; i++)
+                    values[PictureEdges.LENGTH + i] = (byte) (i / 8 % 2 == 0 == even.contains(path) ? 200 : 0);
+                return values;
+            }
+
+            @Override
+            public String findMissing(String path) {
+                return null;
+            }
+        }, () -> true, 1);
+        CategorySuggestions.forget();
+        assertEquals(set("Odd"), suggested("z", 41));
+    }
+
+    @Test
+    public void theReviewTellsHowManyScreenshotsAreThereUntilNearlyAllAre() throws IOException {
+        PreferenceManager.getDefaultSharedPreferences(mContext).edit()
+                .putBoolean(VideoProvider.PREFERENCE_CREATE_REMOTE_THUMBS, true).commit();
+        Map<String, Long> videos = ScreenshotsJob.readVideos(mContext);
+        assertEquals(40, videos.size());
+        SavedScreenshots screenshots = new SavedScreenshots(ScreenshotsJob.getFolder(mContext));
+        assertProgress(0, 40);
+        take(screenshots, videos, 13);
+        assertProgress(13, 40);
+        take(screenshots, videos, 25);
+        assertNull("38 of 40 is nearly all", CategorySuggestions.review(mContext).screenshots);
+    }
+
+    @Test
+    public void screenshotsThatAreNotTakenAreNotWaitedFor() {
+        // all the videos are on the network, and no thumbnail may be made of those
+        assertNull(CategorySuggestions.review(mContext).screenshots);
+    }
+
+    private void assertProgress(int done, int total) {
+        CategorySuggestions.Progress progress = CategorySuggestions.review(mContext).screenshots;
+        assertEquals(done + " of " + total, progress.done + " of " + progress.total);
+    }
+
+    private static void take(SavedScreenshots screenshots, Map<String, Long> videos, int count) throws IOException {
+        AtomicInteger left = new AtomicInteger(count);
+        screenshots.take(videos, new SavedScreenshots.Source() {
+            @Override
+            public byte[] take(String path) {
+                return new byte[Screenshots.LENGTH];
+            }
+
+            @Override
+            public String findMissing(String path) {
+                return null;
+            }
+        }, () -> left.getAndDecrement() > 0, 1);
     }
 
     private void addThumbnail(long id, boolean even) throws IOException {
@@ -289,6 +430,33 @@ public class CategorySuggestionsTest {
         pills.show(null, Collections.emptyList());
         assertEquals(0, group.getChildCount());
         assertEquals(View.GONE, group.getVisibility());
+    }
+
+    @Test
+    public void theCrossOnTheDetailsPageRefusesTheCategoryAndCanBeTakenBack() {
+        addVideo(1, "beach");
+        String path = path("beach", 1);
+        AppCompatActivity page = Robolectric.buildActivity(AppCompatActivity.class).get();
+        page.setTheme(R.style.Theme_MaterialComponents_Bridge);
+        ChipGroup group = new ChipGroup(page);
+        page.setContentView(group);
+        AtomicInteger found = new AtomicInteger();
+        SuggestedCategoryPills pills = new SuggestedCategoryPills(group, found::incrementAndGet, () -> { });
+        pills.show(path, Collections.emptyList());
+        await(() -> found.get() == 1);
+
+        Chip first = (Chip) group.getChildAt(0);
+        String name = first.getText().toString().substring(2);
+        assertEquals("Don't suggest " + name, first.getCloseIconContentDescription().toString());
+        first.performCloseIconClick();
+        assertEquals(Collections.singletonMap(path, Collections.singleton(id(name))), mTags.getRefused(mContext));
+        assertEquals(1, group.getChildCount());
+        assertFalse(texts(group).contains("+ " + name));
+
+        await(() -> page.findViewById(com.google.android.material.R.id.snackbar_action) != null);
+        page.findViewById(com.google.android.material.R.id.snackbar_action).performClick();
+        assertTrue(mTags.getRefused(mContext).isEmpty());
+        assertEquals(set("+ Trips", "+ Summer"), texts(group));
     }
 
     private static Set<String> texts(ChipGroup group) {
