@@ -36,12 +36,26 @@ public class VideoLikenessTest {
     }
 
     private void add(String name, int width, long size, long modified, byte[] picture, byte[] screenshots) {
-        mVideos.add(new VideoLikeness.Features("/videos/" + name, width, width, size, modified, picture, screenshots));
+        add(name, width, size, modified, picture, screenshots, null);
+    }
+
+    private void add(String name, int width, long size, long modified, byte[] picture, byte[] screenshots, byte[] sound) {
+        mVideos.add(new VideoLikeness.Features("/videos/" + name, width, width, size, modified, picture, screenshots, sound));
     }
 
     private void addSeen(byte[] picture, byte[] screenshots) {
+        addSeen(picture, screenshots, null);
+    }
+
+    private void addSeen(byte[] picture, byte[] screenshots, byte[] sound) {
         int i = mVideos.size() + 1;
-        add("1".repeat(i) + "." + "x".repeat(i), i, 1L << (2 * i), i * 100000 * HOUR, picture, screenshots);
+        add("1".repeat(i) + "." + "x".repeat(i), i, 1L << (2 * i), i * 100000 * HOUR, picture, screenshots, sound);
+    }
+
+    private static byte[] sound(int seed) {
+        byte[] values = new byte[Sounds.LENGTH];
+        new Random(seed).nextBytes(values);
+        return values;
     }
 
     // each one looks like no other
@@ -189,9 +203,22 @@ public class VideoLikenessTest {
     }
 
     @Test
+    public void videosThatSoundTheSameAreAlike() {
+        addSeen(null, null, sound(1));
+        addSeen(null, null, sound(1));
+        addSeen(null, null, sound(2));
+        addSeen(null, null, null);
+        for (int i = 0; i < 100; i++) addSeen(null, null, sound(100 + i));
+        VideoLikeness likeness = new VideoLikeness(mVideos);
+        assertEquals(VideoLikeness.SOUND, likeness.between(0, 1), 0.01);
+        assertEquals(0, likeness.between(0, 2), 0.01);
+        assertEquals("nobody listened to it yet", 0, likeness.between(0, 3), 0.001);
+    }
+
+    @Test
     public void theWeightsAreAllOfIt() {
         assertEquals(1, VideoLikeness.WORDS + VideoLikeness.PATTERN + VideoLikeness.TIME + VideoLikeness.BEGINNING
-                + VideoLikeness.MIDDLE + VideoLikeness.END, 1e-6);
+                + VideoLikeness.MIDDLE + VideoLikeness.END + VideoLikeness.SOUND, 1e-6);
     }
 
     @Test
@@ -234,6 +261,6 @@ public class VideoLikenessTest {
         for (int i = 0; i < 24; i++)
             add(words[i % 6] + " " + i + (i % 4 == 0 ? ".mkv" : ".mp4"), 360 * (1 + i % 3), 1000L << (i % 5),
                 (1000 + i * i) * HOUR / 2, i % 7 == 0 ? null : picture(i % 5 * 8, i % 5 * 8 + 20),
-                i % 3 == 0 ? null : screenshots(i % 4, 2, 3, i, 5, 0, i % 5, 8, 9));
+                i % 3 == 0 ? null : screenshots(i % 4, 2, 3, i, 5, 0, i % 5, 8, 9), i % 5 == 0 ? null : sound(i % 4));
     }
 }

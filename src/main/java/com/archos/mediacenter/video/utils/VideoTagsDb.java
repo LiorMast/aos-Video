@@ -331,7 +331,7 @@ public enum VideoTagsDb {
                 if (!c.moveToFirst()) return null;
                 found = new Category(c.getLong(0), c.getString(1));
             }
-            Set<Long> given = linkedFrom(db, found.id);
+            Set<Long> given = linkedFrom(links(db), found.id);
             given.add(found.id);
             tag(db, paths, given);
             db.setTransactionSuccessful();
@@ -369,7 +369,7 @@ public enum VideoTagsDb {
         db.beginTransaction();
         try {
             if (!exists(db, categoryId)) return null;
-            Set<Long> given = linkedFrom(db, categoryId);
+            Set<Long> given = linkedFrom(links(db), categoryId);
             given.add(categoryId);
             Undo undo = new Undo();
             for (String path : paths) remember(db, path, given, undo);
@@ -765,9 +765,11 @@ public enum VideoTagsDb {
         return links;
     }
 
-    /** @return the categories a video added to that category goes in too, following the links on, without it */
-    private static Set<Long> linkedFrom(SQLiteDatabase db, long categoryId) {
-        Map<Long, Set<Long>> links = links(db);
+    /**
+     * @param links from getLinks
+     * @return the categories a video added to that category goes in too, following the links on, without it
+     */
+    public static Set<Long> linkedFrom(Map<Long, Set<Long>> links, long categoryId) {
         Set<Long> reached = new LinkedHashSet<>();
         List<Long> next = new ArrayList<>();
         next.add(categoryId);

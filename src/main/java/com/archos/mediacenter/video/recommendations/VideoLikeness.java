@@ -24,22 +24,23 @@ import java.util.Set;
 /**
  * How alike the videos of the library are, whatever their categories, from 0 to 1: by the words of their
  * file names, the pattern of the file (shape of its name, extension, resolution, size), when they were
- * saved and what their screenshots and thumbnails look like. The weights were measured, see
- * doc/CATEGORY_SUGGESTIONS.md.
+ * saved, what their screenshots and thumbnails look like and what they sound like. The weights were
+ * measured, see doc/CATEGORY_SUGGESTIONS.md.
  * Never changes once made: several threads can use it.
  */
 final class VideoLikeness {
 
     /** One more each time anything here is changed that makes videos more or less alike. */
-    static final int VERSION = 1;
+    static final int VERSION = 2;
 
-    static final float WORDS = 0.4f;
-    static final float PATTERN = 0.09f;
-    static final float TIME = 0.11f;
+    static final float WORDS = 0.36f;
+    static final float PATTERN = 0.081f;
+    static final float TIME = 0.099f;
     // the pictures: the first ones and the last ones, where the intros and outros are, and the ones between
-    static final float BEGINNING = 0.125f;
-    static final float MIDDLE = 0.15f;
-    static final float END = 0.125f;
+    static final float BEGINNING = 0.1125f;
+    static final float MIDDLE = 0.135f;
+    static final float END = 0.1125f;
+    static final float SOUND = 0.1f;
 
     // two videos that are less alike are not neighbours
     private static final float MIN_LIKENESS = 0.02f;
@@ -82,14 +83,16 @@ final class VideoLikeness {
         final long modified;
         final byte[] picture;
         final byte[] screenshots;
+        final byte[] sound;
 
         /**
          * @param path as the media library writes it (the _data column)
          * @param modified when the file was saved, in seconds, 0 if unknown
          * @param picture the edges of its thumbnail (PictureEdges), or null without one
          * @param screenshots the edges of its screenshots (Screenshots), or null without any
+         * @param sound what it sounds like (Sounds), or null if that is unknown
          */
-        Features(String path, int width, int height, long size, long modified, byte[] picture, byte[] screenshots) {
+        Features(String path, int width, int height, long size, long modified, byte[] picture, byte[] screenshots, byte[] sound) {
             this.path = path;
             this.width = width;
             this.height = height;
@@ -97,6 +100,7 @@ final class VideoLikeness {
             this.modified = modified;
             this.picture = picture;
             this.screenshots = screenshots;
+            this.sound = sound;
         }
 
         /** @return whether there is something to see on that picture */
@@ -122,6 +126,7 @@ final class VideoLikeness {
     private final long[] mPictures;
     // a bit for each picture of each video that is there and tells something
     private final int[] mShown;
+    private final SoundTable mSounds;
 
     VideoLikeness(List<Features> videos) {
         List<Set<String>> words = new ArrayList<>(Collections.nCopies(videos.size(), null));
@@ -139,6 +144,9 @@ final class VideoLikeness {
         mShown = new int[mModified.length];
         compare(videos);
         dropCommonLooks();
+        List<byte[]> sounds = new ArrayList<>();
+        for (Features video : videos) sounds.add(video.sound);
+        mSounds = new SoundTable(sounds);
     }
 
     int size() {
@@ -239,7 +247,8 @@ final class VideoLikeness {
 
     float between(int video, int other) {
         return WORDS * mWords.get(video).similarity(mWords.get(other))
-                + PATTERN * mPatterns.get(video).similarity(mPatterns.get(other)) + byTimeAndPictures(video, other);
+                + PATTERN * mPatterns.get(video).similarity(mPatterns.get(other))
+                + SOUND * mSounds.similarity(video, other) + byTimeAndPictures(video, other);
     }
 
     /** @return how alike every video is to that one, itself 0 */
@@ -247,6 +256,7 @@ final class VideoLikeness {
         float[] likeness = new float[mModified.length];
         mWords.addSimilarities(mWords.get(video), WORDS, likeness);
         mPatterns.addSimilarities(mPatterns.get(video), PATTERN, likeness);
+        mSounds.addSimilarities(video, SOUND, likeness);
         for (int other = 0; other < likeness.length; other++) likeness[other] += byTimeAndPictures(video, other);
         likeness[video] = 0;
         return likeness;

@@ -1067,6 +1067,8 @@
     <string name="category_suggestions_thumbnails">Reading the thumbnails: %1$d of %2$d</string>
     <!-- Suggested categories page: how many of the videos had screenshots taken of them so far -->
     <string name="category_suggestions_screenshots">Screenshots: %1$d of %2$d videos. They are taken while the device charges, and make the suggestions better.</string>
+    <!-- Suggested categories page: how many of the videos were listened to so far -->
+    <string name="category_suggestions_sounds">Sound: %1$d of %2$d videos. It is read while the device charges, and makes the suggestions better.</string>
     <string name="category_suggestions_comparing">Comparing the videos: %1$d of %2$d</string>
     <!-- Page of the similar videos: shown when the three sliders of their settings are at 0 -->
     <string name="recommended_no_weight">Categories, file names and watching habits are all at 0. Raise one of them in Preferences, Similar videos.</string>

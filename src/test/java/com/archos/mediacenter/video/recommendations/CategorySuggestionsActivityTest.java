@@ -13,6 +13,7 @@
 package com.archos.mediacenter.video.recommendations;
 
 import android.app.Application;
+import android.app.Dialog;
 import android.view.View;
 import android.widget.CheckBox;
 import android.widget.SeekBar;
@@ -37,6 +38,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowDialog;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -191,6 +193,76 @@ public class CategorySuggestionsActivityTest {
         assertTrue(mLibrary.tags.getRefused(mLibrary.context).isEmpty());
     }
 
+    // 5 videos to review that may miss Live, Music and Stage
+    private void openWithThreeSuggestions() {
+        for (int i = 0; i < 20; i++) mLibrary.addVideo(400 + i, "opera", "Live", "Music", "Stage");
+        for (int i = 41; i <= 45; i++) mLibrary.addVideo(i, "opera", "Club");
+        open();
+        selectTab(1);
+    }
+
+    // the group with these suggestions, all of its videos ticked
+    private int groupWith(String... pills) {
+        for (int group = 0; group < groups().getAdapter().getItemCount(); group++) {
+            if (!new HashSet<>(texts(group)).equals(set(pills))) continue;
+            if (!((CheckBox) group(group).findViewById(R.id.title)).isChecked()) group(group).findViewById(R.id.title).performClick();
+            return group;
+        }
+        throw new AssertionError("no group with " + Arrays.toString(pills));
+    }
+
+    @Test
+    public void afterAnApprovalTheOtherSuggestionsAreStillThere() {
+        openWithThreeSuggestions();
+        int group = groupWith("+ Live", "+ Music", "+ Stage", "Other…", "Not these");
+        tap(group, "+ Music");
+        for (int i = 41; i <= 45; i++) awaitCategories("opera", i, "Club", "Music");
+        assertEquals("they stay for the other suggestions", "5 videos, 5 ticked", title(group));
+        assertEquals(set("+ Live", "+ Stage", "Other…", "Not these"), new HashSet<>(texts(group)));
+
+        undo("5 videos added to Music");
+        for (int i = 41; i <= 45; i++) awaitCategories("opera", i, "Club");
+        assertEquals(set("+ Live", "+ Music", "+ Stage", "Other…", "Not these"), new HashSet<>(texts(group)));
+
+        tap(group, "+ Music");
+        refuse(group, "+ Live");
+        assertEquals(Arrays.asList("+ Stage", "Other…", "Not these"), texts(group));
+        tap(group, "+ Stage");
+        for (int i = 41; i <= 45; i++) awaitCategories("opera", i, "Club", "Music", "Stage");
+        assertEquals(5, mLibrary.tags.getRefused(mLibrary.context).size());
+        assertEquals("nothing is left to choose for them", 1, groups().getAdapter().getItemCount());
+    }
+
+    @Test
+    public void whatAnApprovalGivesThroughALinkIsNotSuggestedAnyMore() {
+        openWithThreeSuggestions();
+        mLibrary.tags.link(mLibrary.context, mLibrary.id("Music"), mLibrary.id("Stage"), false);
+        selectTab(0);
+        open();
+        selectTab(1);
+        int group = groupWith("+ Live", "+ Music", "+ Stage", "Other…", "Not these");
+        tap(group, "+ Music");
+        for (int i = 41; i <= 45; i++) awaitCategories("opera", i, "Club", "Music", "Stage");
+        assertEquals(Arrays.asList("+ Live", "Other…", "Not these"), texts(group));
+    }
+
+    @Test
+    public void afterChoosingOtherCategoriesTheSuggestionsLeftAreStillThere() {
+        openWithThreeSuggestions();
+        int group = groupWith("+ Live", "+ Music", "+ Stage", "Other…", "Not these");
+        tap(group, "Other…");
+        await(() -> ShadowDialog.getLatestDialog() != null && ShadowDialog.getLatestDialog().isShowing());
+        Dialog dialog = ShadowDialog.getLatestDialog();
+        ChipGroup pills = dialog.findViewById(R.id.dialog_category_chips);
+        for (int i = 0; i < pills.getChildCount(); i++)
+            if (((Chip) pills.getChildAt(i)).getText().toString().equals("Stage")) pills.getChildAt(i).performClick();
+        for (int i = 41; i <= 45; i++) awaitCategories("opera", i, "Club", "Stage");
+        dialog.dismiss();
+        await(() -> !texts(group).contains("+ Stage"));
+        assertEquals("5 videos, 5 ticked", title(group));
+        assertEquals(set("+ Live", "+ Music", "Other…", "Not these"), new HashSet<>(texts(group)));
+    }
+
     @Test
     public void theTitleTicksAllOrNone() {
         open();
@@ -286,15 +358,18 @@ public class CategorySuggestionsActivityTest {
     }
 
     @Test
-    public void thePageTellsHowManyVideosHaveTheirScreenshots() {
+    public void thePageTellsHowManyVideosWereRead() {
         open();
-        assertEquals("they aren't taken", View.GONE, mPage.findViewById(R.id.screenshots).getVisibility());
+        assertEquals("none is", View.GONE, mPage.findViewById(R.id.readings).getVisibility());
         PreferenceManager.getDefaultSharedPreferences(mLibrary.context).edit()
                 .putBoolean(VideoProvider.PREFERENCE_CREATE_REMOTE_THUMBS, true).commit();
         open();
-        TextView text = mPage.findViewById(R.id.screenshots);
+        TextView text = mPage.findViewById(R.id.readings);
         assertEquals(View.VISIBLE, text.getVisibility());
-        assertTrue(text.getText().toString(), text.getText().toString().startsWith("Screenshots: 0 of 57 videos"));
+        String[] lines = text.getText().toString().split("\n");
+        assertEquals(2, lines.length);
+        assertTrue(lines[0], lines[0].startsWith("Screenshots: 0 of 57 videos"));
+        assertTrue(lines[1], lines[1].startsWith("Sound: 0 of 57 videos"));
     }
 
     @Test

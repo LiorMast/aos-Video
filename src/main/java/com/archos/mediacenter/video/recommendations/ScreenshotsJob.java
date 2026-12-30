@@ -46,12 +46,14 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 /**
- * Takes the screenshots of the library videos that have none yet (SavedScreenshots), while the device is
- * charging and the network costs nothing, whether the app is open or not. It waits while something is
- * playing. Runs in a process of its own (AndroidManifest.xml), which a damaged video may end; no other
- * process writes that file.
+ * Takes the screenshots of the library videos that have none yet (SavedScreenshots), then listens to the ones
+ * it has not listened to yet (Sounds), while the device is charging and the network costs nothing, whether
+ * the app is open or not. It waits while something is playing. Runs in a process of its own
+ * (AndroidManifest.xml), which a damaged video may end; no other process writes these files.
  */
 public final class ScreenshotsJob extends JobService implements SavedScreenshots.Source {
 
@@ -75,6 +77,17 @@ public final class ScreenshotsJob extends JobService implements SavedScreenshots
     private volatile Thread mTurn;
     // whether the server gave anything of a video in this turn
     private volatile boolean mAnswered;
+    private final SavedScreenshots.Source mSounds = new SavedScreenshots.Source() {
+        @Override
+        public byte[] take(String path) {
+            return read(path, ScreenshotsJob.this::listenTo);
+        }
+
+        @Override
+        public String findMissing(String path) {
+            return ScreenshotsJob.this.findMissing(path);
+        }
+    };
 
     /** Has the job run once it can, unless it is waiting for that or running already. */
     public static void schedule(Context context) {
@@ -134,12 +147,17 @@ public final class ScreenshotsJob extends JobService implements SavedScreenshots
         long start = SystemClock.elapsedRealtime();
         int[] videos = {0};
         try {
-            new SavedScreenshots(getFolder(this)).take(readVideos(this), this, () -> {
+            BooleanSupplier goOn = () -> {
                 waitWhilePlaying(turn, start);
-                boolean goOn = !isStopped(turn) && SystemClock.elapsedRealtime() - start < TURN_MS;
-                if (goOn) videos[0]++;
-                return goOn;
-            }, AT_ONCE);
+                boolean more = !isStopped(turn) && SystemClock.elapsedRealtime() - start < TURN_MS;
+                if (more) videos[0]++;
+                return more;
+            };
+            Map<String, Long> all = readVideos(this);
+            SavedScreenshots screenshots = new SavedScreenshots(getFolder(this));
+            screenshots.take(all, this, goOn, AT_ONCE);
+            all.keySet().removeIf(screenshots::isMissing); // they would be looked for once more
+            Sounds.saved(getFolder(this)).take(all, mSounds, goOn, AT_ONCE);
             boolean more = SystemClock.elapsedRealtime() - start >= TURN_MS;
             if (log.isDebugEnabled()) log.debug("run: {} videos in {} ms, more {}", videos[0],
                     SystemClock.elapsedRealtime() - start, more);
@@ -160,7 +178,7 @@ public final class ScreenshotsJob extends JobService implements SavedScreenshots
         return new File(context.getFilesDir(), "category_suggestions");
     }
 
-    /** @return the sizes of the videos to take screenshots of, by path, the newest first */
+    /** @return the sizes of the videos to read, by path, the newest first */
     static Map<String, Long> readVideos(Context context) {
         boolean remote = PreferenceManager.getDefaultSharedPreferences(context)
                 .getBoolean(VideoProvider.PREFERENCE_CREATE_REMOTE_THUMBS, false);
@@ -178,16 +196,35 @@ public final class ScreenshotsJob extends JobService implements SavedScreenshots
 
     @Override
     public byte[] take(String path) {
+        return read(path, this::takeScreenshots);
+    }
+
+    /** Reads a video, for MAX_VIDEO_MS at most. */
+    private byte[] read(String path, Function<String, byte[]> reader) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
         Runnable giveUp = this::giveUp;
         mHandler.postDelayed(giveUp, MAX_VIDEO_MS);
         try {
-            // twice as fast, since it opens the video once for all of them
-            byte[] values = take(new AndroidMediaMetadataRetriever(), path);
-            if (values == null) values = take(MediaFactory.createMetadataRetriever(this), path);
-            return values;
+            return reader.apply(path);
         } finally {
             mHandler.removeCallbacks(giveUp);
+        }
+    }
+
+    private byte[] takeScreenshots(String path) {
+        // twice as fast, since it opens the video once for all of them
+        byte[] values = take(new AndroidMediaMetadataRetriever(), path);
+        return values != null ? values : take(MediaFactory.createMetadataRetriever(this), path);
+    }
+
+    /** @return what the video sounds like, or null if it can't be read */
+    byte[] listenTo(String path) {
+        try (FileSource file = FileSource.open(this, path)) {
+            mAnswered = true;
+            return Sounds.of(SoundBands.read(file));
+        } catch (IOException | RuntimeException e) {
+            if (log.isDebugEnabled()) log.debug("listenTo: can't be read", e);
+            return null;
         }
     }
 

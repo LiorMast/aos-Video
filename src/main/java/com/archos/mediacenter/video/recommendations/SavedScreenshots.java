@@ -35,9 +35,9 @@ import java.util.concurrent.Future;
 import java.util.function.BooleanSupplier;
 
 /**
- * What the screenshots of the videos look like (Screenshots), in a file. Taking them reads every video, most
- * often over the network, for hours in a big library: each video gets them once, and a next time goes on
- * from there.
+ * What the screenshots of the videos look like (Screenshots), in a file, or something else that is read of
+ * them, in another one (Sounds). Taking them reads every video, most often over the network, for hours in a
+ * big library: each video gets them once, and a next time goes on from there.
  */
 final class SavedScreenshots {
 
@@ -59,10 +59,13 @@ final class SavedScreenshots {
     private static final byte[] FAILED_ONCE = {1};
 
     private static final int STEP = 1000;
+    // of a video, about: its key, most of all
+    private static final int BYTES_BESIDES = 100;
     // once that many can't be read in a row, it is the server rather than the videos
     private static final int MAX_FAILURES = 5;
 
     private final File mSaved;
+    private final int mLength;
     private final RecordFile mFile;
     // the keys of the videos being read, also in a file: it is still there if the process ended meanwhile
     private final Set<String> mReading = new LinkedHashSet<>();
@@ -74,9 +77,18 @@ final class SavedScreenshots {
 
     /** @param folder kept when the user clears the cache of the app */
     SavedScreenshots(File folder) {
-        mSaved = new File(folder, "screenshots");
+        this(folder, "screenshots", Screenshots.LENGTH);
+    }
+
+    /**
+     * @param name of the file
+     * @param length how many bytes are kept of a video
+     */
+    SavedScreenshots(File folder, String name, int length) {
+        mSaved = new File(folder, name);
+        mLength = length;
         mFile = new RecordFile(mSaved);
-        mNote = new File(folder, "screenshots.reading");
+        mNote = new File(folder, name + ".reading");
     }
 
     /** @return what tells a file from another one, or from what it was before */
@@ -98,7 +110,7 @@ final class SavedScreenshots {
 
     /** @return a number that changes with about every thousand videos */
     long getSteps() {
-        return mSaved.length() >> 20;
+        return mSaved.length() / (STEP * (mLength + BYTES_BESIDES));
     }
 
     /**
@@ -215,7 +227,8 @@ final class SavedScreenshots {
         writeNote();
     }
 
-    private boolean isMissing(String path) {
+    /** @return whether the last take() found that the video isn't there */
+    synchronized boolean isMissing(String path) {
         for (String missing : mMissing) if (path.startsWith(missing)) return true;
         return false;
     }

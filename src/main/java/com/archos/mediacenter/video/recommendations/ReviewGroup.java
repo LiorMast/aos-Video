@@ -44,11 +44,14 @@ final class ReviewGroup {
                 : Collections.singletonList(new ReviewGroup(suggestions, left, new HashSet<>()));
     }
 
-    /** @return what the group becomes when that suggestion is refused for its ticked videos: they stay for the other ones */
-    List<ReviewGroup> withoutSuggestion(VideoTagsDb.Category refused) {
+    /**
+     * @param settled the categories that were given to its ticked videos or refused for them
+     * @return what the group becomes then: they stay for the other suggestions, if there are any
+     */
+    List<ReviewGroup> withoutSuggestions(Set<Long> settled) {
         List<ReviewGroup> groups = new ArrayList<>();
         List<VideoTagsDb.Category> others = new ArrayList<>(suggestions);
-        others.remove(refused);
+        others.removeIf(category -> settled.contains(category.id));
         if (!others.isEmpty()) groups.add(new ReviewGroup(others, getVideos(true), new HashSet<>(ticked)));
         groups.addAll(withoutTicked());
         return groups;

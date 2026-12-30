@@ -36,16 +36,20 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowMediaMetadataRetriever;
 import org.robolectric.shadows.ShadowProcess;
 import org.robolectric.shadows.util.DataSource;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -54,8 +58,24 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = 34, application = Application.class)
+@Config(sdk = 34, application = Application.class, shadows = ScreenshotsJobTest.ShadowSoundBands.class)
 public class ScreenshotsJobTest {
+
+    /** Instead of the native reader: a video has sound if there is anything in its file. */
+    @Implements(SoundBands.class)
+    public static class ShadowSoundBands {
+        @Implementation
+        protected static void __staticInitializer__() {
+            // no native library here
+        }
+
+        @Implementation
+        protected static byte[] read(FileSource file) {
+            byte[] bands = new byte[file.size == 0 ? 0 : 720 * SoundBands.COUNT];
+            Arrays.fill(bands, (byte) 150);
+            return bands;
+        }
+    }
 
     @Rule
     public final TestLibrary mLibrary = new TestLibrary();
@@ -127,12 +147,14 @@ public class ScreenshotsJobTest {
         job.onStartJob(null);
         TestLibrary.await(() -> shadowOf(job).getIsJobFinished() && getJobs().size() == 1);
         assertTrue(new SavedScreenshots(ScreenshotsJob.getFolder(mContext)).read().isEmpty());
+        assertTrue(Sounds.saved(ScreenshotsJob.getFolder(mContext)).read().isEmpty());
         assertEquals("the next turn waits on", 0, getJobs().get(0).getMinLatencyMillis());
     }
 
     private void addReadable(int count) throws IOException {
         for (int i = 1; i <= count; i++) {
             File video = mFolder.newFile(i + ".mp4");
+            Files.write(video.toPath(), new byte[]{1, 2, 3});
             add(i, video.getPath(), i);
             DataSource source = DataSource.toDataSource(video.getPath());
             ShadowMediaMetadataRetriever.addMetadata(source, MediaMetadataRetriever.METADATA_KEY_DURATION, "600000");
@@ -148,6 +170,38 @@ public class ScreenshotsJobTest {
         TestLibrary.await(() -> shadowOf(job).getIsJobFinished() && getJobs().size() == 1);
         assertEquals(5, new SavedScreenshots(ScreenshotsJob.getFolder(mContext)).read().size());
         assertTrue("it looks for new ones later", getJobs().get(0).getMinLatencyMillis() >= 3600_000);
+    }
+
+    @Test
+    public void thenItListensToThem() throws Exception {
+        addReadable(5);
+        Files.write(new File(mFolder.getRoot(), "2.mp4").toPath(), new byte[0]);
+        ScreenshotsJob job = Robolectric.setupService(ScreenshotsJob.class);
+        job.onStartJob(null);
+        TestLibrary.await(() -> shadowOf(job).getIsJobFinished());
+        Map<String, byte[]> sounds = Sounds.saved(ScreenshotsJob.getFolder(mContext)).read();
+        assertEquals(5, sounds.size());
+        for (int i = 1; i <= 5; i++) {
+            byte[] sound = sounds.get(SavedScreenshots.key(new File(mFolder.getRoot(), i + ".mp4").getPath(), i));
+            assertEquals("video " + i, i == 2 ? 0 : Sounds.LENGTH, sound.length);
+        }
+    }
+
+    @Test
+    public void aServerThatOpensAVideoToListenToAnswers() throws Exception {
+        addReadable(1);
+        ScreenshotsJob job = Robolectric.setupService(ScreenshotsJob.class);
+        assertNotNull(job.listenTo(new File(mFolder.getRoot(), "1.mp4").getPath()));
+        job.giveUp();
+        assertGoesOnSoon();
+    }
+
+    @Test
+    public void aServerThatDoesNotOpenAVideoToListenToIsInTrouble() {
+        ScreenshotsJob job = Robolectric.setupService(ScreenshotsJob.class);
+        assertNull(job.listenTo(new File(mFolder.getRoot(), "not there.mp4").getPath()));
+        job.giveUp();
+        assertTrue(getJobs().get(0).getMinLatencyMillis() >= 3600_000);
     }
 
     private List<JobInfo> getJobs() {

@@ -39,7 +39,7 @@ public class SuggestionGroupsTest {
         for (int i = 0; i < count; i++) {
             int video = mVideos.size();
             mFirsts.put(video, new Suggestion(category, confidence));
-            mVideos.add(new VideoLikeness.Features("/v/" + words + " " + video + ".mp4", 0, 0, 0, 0, null, null));
+            mVideos.add(new VideoLikeness.Features("/v/" + words + " " + video + ".mp4", 0, 0, 0, 0, null, null, null));
         }
     }
 

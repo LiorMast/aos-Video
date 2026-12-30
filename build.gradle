@@ -137,6 +137,13 @@ android {
         resValues = true
     }
     compileSdk = 37
+    // the one that build-apk.sh and docker/Dockerfile install
+    ndkVersion = '29.0.14206865'
+    externalNativeBuild {
+        ndkBuild {
+            path = 'src/main/jni/Android.mk'
+        }
+    }
     sourceSets {
         main {
             manifest.srcFile 'AndroidManifest.xml'

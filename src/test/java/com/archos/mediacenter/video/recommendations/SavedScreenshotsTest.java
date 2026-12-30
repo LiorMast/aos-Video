@@ -308,6 +308,43 @@ public class SavedScreenshotsTest {
     }
 
     @Test
+    public void whatElseIsReadOfTheVideosHasAFileOfItsOwn() throws IOException {
+        take(100);
+        SavedScreenshots others = new SavedScreenshots(folder(), "others", VALUES.length);
+        assertEquals(Collections.emptySet(), others.read().keySet());
+        others.take(first(mVideos, 2), mSource, () -> true, 1);
+        assertEquals(2, new SavedScreenshots(folder(), "others", VALUES.length).read().size());
+        assertEquals(mVideos.keySet(), saved());
+    }
+
+    @Test
+    public void aStepIsAboutAThousandVideosWhateverIsKeptOfEach() throws IOException {
+        Map<String, Long> videos = new LinkedHashMap<>();
+        String folder = "smb://192.168.1.20/videos/a folder with a name/another one with a name/";
+        for (int i = 0; i < 3000; i++) videos.put(folder + "video number " + i + ".mp4", 123456789L);
+        for (int length : new int[]{Sounds.LENGTH, Screenshots.LENGTH}) {
+            Map<String, byte[]> records = new LinkedHashMap<>();
+            for (String path : videos.keySet()) records.put(SavedScreenshots.key(path, videos.get(path)), new byte[length]);
+            File file = new File(folder(), "of " + length);
+            new RecordFile(file).write(records);
+            long steps = new SavedScreenshots(folder(), "of " + length, length).getSteps();
+            assertTrue(length + " bytes: " + steps, steps >= 2 && steps <= 4);
+        }
+    }
+
+    @Test
+    public void theOnesThatWereNotThereAreKnown() throws IOException {
+        mSource.gone.add("b");
+        mSource.goneFolders.add("smb://nas/films/");
+        mVideos.put("smb://nas/films/one/e", 100L);
+        SavedScreenshots screenshots = new SavedScreenshots(folder());
+        screenshots.take(mVideos, mSource, () -> true, 1);
+        assertTrue(screenshots.isMissing("b"));
+        assertTrue(screenshots.isMissing("smb://nas/films/two/f"));
+        assertFalse(screenshots.isMissing("a"));
+    }
+
+    @Test
     public void untilNearlyAllAreThereTheyCountAThousandAtATime() {
         Map<String, byte[]> saved = new LinkedHashMap<>();
         for (int i = 0; i < 2345; i++) saved.put("video " + i, VALUES);
@@ -324,8 +361,8 @@ public class SavedScreenshotsTest {
         return new HashSet<>(Arrays.asList(paths));
     }
 
-    private static Map<String, byte[]> first(Map<String, byte[]> all, int count) {
-        Map<String, byte[]> first = new LinkedHashMap<>();
+    private static <T> Map<String, T> first(Map<String, T> all, int count) {
+        Map<String, T> first = new LinkedHashMap<>();
         for (String key : all.keySet()) if (first.size() < count) first.put(key, all.get(key));
         return first;
     }

@@ -42,6 +42,7 @@ import org.robolectric.annotation.GraphicsMode;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -51,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 import static com.archos.mediacenter.video.recommendations.TestLibrary.await;
 import static com.archos.mediacenter.video.recommendations.TestLibrary.ids;
@@ -321,6 +323,30 @@ public class CategorySuggestionsTest {
     @Test
     public void theScreenshotsThatWereTakenAreCompared() throws IOException {
         // told apart by how they begin only
+        assertEquals(set("Odd"), suggestedOnceRead(new SavedScreenshots(ScreenshotsJob.getFolder(mContext)), even -> {
+            byte[] values = new byte[Screenshots.LENGTH];
+            // the second picture, black but for every other cell
+            for (int i = 0; i < PictureEdges.LENGTH; i++)
+                values[PictureEdges.LENGTH + i] = (byte) (i / 8 % 2 == 0 == even ? 200 : 0);
+            return values;
+        }));
+    }
+
+    @Test
+    public void whatTheVideosSoundLikeIsCompared() throws IOException {
+        assertEquals(set("Odd"), suggestedOnceRead(Sounds.saved(ScreenshotsJob.getFolder(mContext)), even -> {
+            byte[] values = new byte[Sounds.LENGTH];
+            for (int i = 0; i < values.length; i++) values[i] = (byte) (i % 2 == 0 == even ? 200 : 50);
+            return values;
+        }));
+    }
+
+    /**
+     * Adds videos that only what is read of them tells apart.
+     * @param values what that is, for the ones with an even id and for the others
+     * @return what is suggested for one with an odd id
+     */
+    private Set<String> suggestedOnceRead(SavedScreenshots saved, Function<Boolean, byte[]> values) throws IOException {
         Map<String, Long> videos = new LinkedHashMap<>();
         Set<String> even = new HashSet<>();
         // as long as some are missing they count a few at a time, the first ones first
@@ -331,14 +357,10 @@ public class CategorySuggestionsTest {
             if (id % 2 == 0) even.add(path(word, id));
         }
         assertEquals("like no other yet", set(), suggested("z", 41));
-        new SavedScreenshots(ScreenshotsJob.getFolder(mContext)).take(videos, new SavedScreenshots.Source() {
+        saved.take(videos, new SavedScreenshots.Source() {
             @Override
             public byte[] take(String path) {
-                byte[] values = new byte[Screenshots.LENGTH];
-                // the second picture, black but for every other cell
-                for (int i = 0; i < PictureEdges.LENGTH; i++)
-                    values[PictureEdges.LENGTH + i] = (byte) (i / 8 % 2 == 0 == even.contains(path) ? 200 : 0);
-                return values;
+                return values.apply(even.contains(path));
             }
 
             @Override
@@ -347,32 +369,41 @@ public class CategorySuggestionsTest {
             }
         }, () -> true, 1);
         CategorySuggestions.forget();
-        assertEquals(set("Odd"), suggested("z", 41));
+        return suggested("z", 41);
     }
 
     @Test
-    public void theReviewTellsHowManyScreenshotsAreThereUntilNearlyAllAre() throws IOException {
+    public void theReviewTellsHowManyVideosWereReadUntilNearlyAllWere() throws IOException {
         PreferenceManager.getDefaultSharedPreferences(mContext).edit()
                 .putBoolean(VideoProvider.PREFERENCE_CREATE_REMOTE_THUMBS, true).commit();
         Map<String, Long> videos = ScreenshotsJob.readVideos(mContext);
         assertEquals(40, videos.size());
         SavedScreenshots screenshots = new SavedScreenshots(ScreenshotsJob.getFolder(mContext));
-        assertProgress(0, 40);
+        SavedScreenshots sounds = Sounds.saved(ScreenshotsJob.getFolder(mContext));
+        String shots = "Screenshots: ";
+        String heard = "Sound: ";
+        assertEquals(Arrays.asList(shots + "0 of 40", heard + "0 of 40"), readings());
         take(screenshots, videos, 13);
-        assertProgress(13, 40);
+        assertEquals(Arrays.asList(shots + "13 of 40", heard + "0 of 40"), readings());
+        take(sounds, videos, 5);
         take(screenshots, videos, 25);
-        assertNull("38 of 40 is nearly all", CategorySuggestions.review(mContext).screenshots);
+        assertEquals("38 of 40 is nearly all", Arrays.asList(heard + "5 of 40"), readings());
+        take(sounds, videos, 33);
+        assertEquals(Collections.emptyList(), readings());
     }
 
     @Test
-    public void screenshotsThatAreNotTakenAreNotWaitedFor() {
-        // all the videos are on the network, and no thumbnail may be made of those
-        assertNull(CategorySuggestions.review(mContext).screenshots);
+    public void videosThatAreNotReadAreNotWaitedFor() {
+        // all of them are on the network, and no thumbnail may be made of those
+        assertEquals(Collections.emptyList(), readings());
     }
 
-    private void assertProgress(int done, int total) {
-        CategorySuggestions.Progress progress = CategorySuggestions.review(mContext).screenshots;
-        assertEquals(done + " of " + total, progress.done + " of " + progress.total);
+    /** @return the start of what the page tells of them */
+    private List<String> readings() {
+        List<String> readings = new ArrayList<>();
+        for (CategorySuggestions.Progress reading : CategorySuggestions.review(mContext).readings)
+            readings.add(mContext.getString(reading.text, reading.done, reading.total).split(" videos")[0]);
+        return readings;
     }
 
     private static void take(SavedScreenshots screenshots, Map<String, Long> videos, int count) throws IOException {

@@ -61,8 +61,9 @@ import static org.junit.Assume.assumeTrue;
  * The folder has media.db, video_tags_db and app_image_thumbs/ (from the archives of build-apk.sh
  * --backup), and in earlier/, if any, video_tags_db files of the same library from before. They are copied
  * before they are opened. With the pictures file a device made (cache/category_suggestions/pictures of the
- * app) its values are used instead of the thumbnails, and with the screenshots file (files/category_suggestions/
- * screenshots of the app) those are compared too. doc/CATEGORY_SUGGESTIONS.md has the results to compare with.
+ * app) its values are used instead of the thumbnails, and with the screenshots and sounds files
+ * (files/category_suggestions/ of the app) those are compared too. doc/CATEGORY_SUGGESTIONS.md has the results
+ * to compare with.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34, application = android.app.Application.class)
@@ -121,16 +122,19 @@ public class CategorySuggestionsAccuracyTest {
                 : device != null ? device.get(thumbnails.get(row[0]))
                 : PictureEdges.read(new File(mLibrary, "app_image_thumbs/" + thumbnails.get(row[0])))).collect(Collectors.toList());
         Map<String, byte[]> screenshots = new SavedScreenshots(mLibrary).read();
+        Map<String, byte[]> sounds = Sounds.saved(mLibrary).read();
         for (int i = 0; i < files.size(); i++) {
             String[] row = files.get(i);
-            byte[] taken = screenshots.get(SavedScreenshots.key(row[1], size(row)));
-            if (taken != null && taken.length == 0) taken = null;
-            mVideos.add(features(row, row[1], sPictures.get(i), taken));
-            mMasked.add(features(row, mask(row[1], rules), sPictures.get(i), taken));
+            String key = SavedScreenshots.key(row[1], size(row));
+            byte[] taken = known(screenshots.get(key));
+            byte[] heard = known(sounds.get(key));
+            mVideos.add(features(row, row[1], sPictures.get(i), taken, heard));
+            mMasked.add(features(row, mask(row[1], rules), sPictures.get(i), taken, heard));
         }
-        System.out.printf("%d videos, %d with a thumbnail, %d with screenshots, %d categories%n", mVideos.size(),
+        System.out.printf("%d videos, %d with a thumbnail, %d with screenshots, %d with sound, %d categories%n", mVideos.size(),
                 sPictures.stream().filter(picture -> picture != null).count(),
-                mVideos.stream().filter(video -> video.screenshots != null).count(), mCategoryIds.size());
+                mVideos.stream().filter(video -> video.screenshots != null).count(),
+                mVideos.stream().filter(video -> video.sound != null).count(), mCategoryIds.size());
     }
 
     /** Every category of a fifth of the videos hidden at a time: are they found again? */
@@ -383,9 +387,13 @@ public class CategorySuggestionsAccuracyTest {
         return "/" + masked.toString().replace('/', ' ') + (extension > 0 ? name.substring(extension) : "");
     }
 
-    private static VideoLikeness.Features features(String[] row, String path, byte[] picture, byte[] screenshots) {
+    private static byte[] known(byte[] values) {
+        return values == null || values.length == 0 ? null : values;
+    }
+
+    private static VideoLikeness.Features features(String[] row, String path, byte[] picture, byte[] screenshots, byte[] sound) {
         return new VideoLikeness.Features(path, number(row[2]), number(row[3]), size(row),
-                Long.parseLong(row[5] == null ? "0" : row[5]), picture, screenshots);
+                Long.parseLong(row[5] == null ? "0" : row[5]), picture, screenshots, sound);
     }
 
     private static long size(String[] row) {

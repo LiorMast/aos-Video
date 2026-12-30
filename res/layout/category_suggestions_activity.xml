@@ -61,7 +61,7 @@
     </LinearLayout>
 
     <TextView
-        android:id="@+id/screenshots"
+        android:id="@+id/readings"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingStart="@dimen/video_info_margin_simple"

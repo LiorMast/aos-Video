@@ -35,10 +35,12 @@ import com.google.android.material.chip.ChipGroup;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -107,6 +109,17 @@ public final class EditCategoriesDialog {
     /** Reads the categories again, e.g. when the page comes back from a category's settings. */
     public void refresh() {
         if (mPills != null) run(null, this::fillPills);
+    }
+
+    /** @return the categories that all the videos are in, as they are shown */
+    public Set<Long> getCategoriesOfAll() {
+        Set<Long> ofAll = new HashSet<>();
+        for (VideoTagsDb.Category category : mCategories) if (isOfAll(category)) ofAll.add(category.id);
+        return ofAll;
+    }
+
+    private boolean isOfAll(VideoTagsDb.Category category) {
+        return mCounts.getOrDefault(category.id, 0) == mPaths.size();
     }
 
     /** Closes it, e.g. when the page stops. */
@@ -198,7 +211,7 @@ public final class EditCategoriesDialog {
         for (VideoTagsDb.Category category : mCategories) {
             if (!CategoryNameMatcher.nameContains(category.name, query)) continue;
             Integer count = mCounts.get(category.id);
-            boolean all = count != null && count == mPaths.size();
+            boolean all = isOfAll(category);
             String text = all || count == null ? category.name
                     : mActivity.getString(R.string.video_tags_pill_some, category.name, count, mPaths.size());
             View pill = CategoryPills.add(mPills, text, all,

@@ -48,7 +48,7 @@ public class SavedLinksTest {
 
     private void add(long id, String words) {
         mIds.add(id);
-        mVideos.add(new VideoLikeness.Features("/v/" + words + " " + id + ".mp4", 0, 0, 0, id * 1000, null, null));
+        mVideos.add(new VideoLikeness.Features("/v/" + words + " " + id + ".mp4", 0, 0, 0, id * 1000, null, null, null));
     }
 
     private List<Neighbours> find() {
@@ -85,7 +85,7 @@ public class SavedLinksTest {
     public void aNewVideoAndAChangedOneGetTheirOwnLinksOnly() {
         find();
         add(5000, "beach city");
-        mVideos.set(7, new VideoLikeness.Features("/v/lake 1007.mp4", 0, 0, 0, 12345, null, null));
+        mVideos.set(7, new VideoLikeness.Features("/v/lake 1007.mp4", 0, 0, 0, 12345, null, null, null));
         List<Neighbours> links = find();
         assertEquals(2, mFound.get());
         assertEquals(5, links.get(300).videos.length);
@@ -97,7 +97,16 @@ public class SavedLinksTest {
     public void aVideoWithNewScreenshotsGetsItsOwnLinks() {
         find();
         VideoLikeness.Features before = mVideos.get(7);
-        mVideos.set(7, new VideoLikeness.Features(before.path, 0, 0, 0, before.modified, null, new byte[Screenshots.LENGTH]));
+        mVideos.set(7, new VideoLikeness.Features(before.path, 0, 0, 0, before.modified, null, new byte[Screenshots.LENGTH], null));
+        find();
+        assertEquals(1, mFound.get());
+    }
+
+    @Test
+    public void aVideoThatWasListenedToGetsItsOwnLinks() {
+        find();
+        VideoLikeness.Features before = mVideos.get(7);
+        mVideos.set(7, new VideoLikeness.Features(before.path, 0, 0, 0, before.modified, null, null, new byte[Sounds.LENGTH]));
         find();
         assertEquals(1, mFound.get());
     }

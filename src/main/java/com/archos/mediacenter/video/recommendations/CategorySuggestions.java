@@ -98,8 +98,13 @@ public final class CategorySuggestions {
         final List<ReviewGroup> withCategories = new ArrayList<>();
         /** Their suggestions are the categories that were added automatically. */
         final List<ReviewGroup> added = new ArrayList<>();
-        /** How many videos have their screenshots, null once nearly all do or if none are taken. */
-        Progress screenshots;
+        /** The categories that each category brings along (VideoTagsDb.getLinks). */
+        Map<Long, Set<Long>> links = Collections.emptyMap();
+        /**
+         * How many videos have their screenshots, and how many were listened to: each until nearly all are, and
+         * only if any are read.
+         */
+        final List<Progress> readings = new ArrayList<>();
     }
 
     /** The videos of the media library and their links. */
@@ -289,9 +294,10 @@ public final class CategorySuggestions {
         Parallel.forEach(3, i -> {
             if (i == 0) refreshTags(context);
             else if (i == 1) sLibrary.likeness();
-            else review.screenshots = countScreenshots(context);
+            else countReadings(context, review.readings);
         });
         long start = SystemClock.elapsedRealtime();
+        review.links = VideoTagsDb.INSTANCE.getLinks(context);
         Map<String, List<Long>> automatic = VideoTagsDb.INSTANCE.getAutomatic(context);
         Map<Integer, List<Suggestion>> without = new LinkedHashMap<>();
         Map<Integer, List<Suggestion>> with = new LinkedHashMap<>();
@@ -415,31 +421,40 @@ public final class CategorySuggestions {
     }
 
     private static String readState(Context context) {
-        return readState(context, VIDEOS) + " " + readState(context, THUMBNAILS) + " " + getScreenshots(context).getSteps() + " ";
+        return readState(context, VIDEOS) + " " + readState(context, THUMBNAILS) + " "
+                + getScreenshots(context).getSteps() + " " + getSounds(context).getSteps() + " ";
     }
 
     private static SavedScreenshots getScreenshots(Context context) {
         return new SavedScreenshots(ScreenshotsJob.getFolder(context));
     }
 
-    private static Map<String, byte[]> readScreenshots(Context context) {
+    private static SavedScreenshots getSounds(Context context) {
+        return Sounds.saved(ScreenshotsJob.getFolder(context));
+    }
+
+    private static Map<String, byte[]> read(SavedScreenshots saved) {
         try {
-            return getScreenshots(context).read();
+            return saved.read();
         } catch (IOException e) {
-            log.warn("readScreenshots: without them", e);
+            log.warn("read: without them", e);
             return Collections.emptyMap();
         }
     }
 
-    /** @return how many of the videos that screenshots are taken of have theirs, null once nearly all do */
-    private static Progress countScreenshots(Context context) {
+    private static void countReadings(Context context, List<Progress> readings) {
         Map<String, Long> videos = ScreenshotsJob.readVideos(context);
-        Set<String> taken = readScreenshots(context).keySet();
+        count(videos, getScreenshots(context), R.string.category_suggestions_screenshots, readings);
+        count(videos, getSounds(context), R.string.category_suggestions_sounds, readings);
+    }
+
+    /** Adds how many of the videos are in that file, unless nearly all are. */
+    private static void count(Map<String, Long> videos, SavedScreenshots saved, @StringRes int text, List<Progress> readings) {
+        Set<String> read = read(saved).keySet();
         int done = 0;
         for (Map.Entry<String, Long> video : videos.entrySet())
-            if (taken.contains(SavedScreenshots.key(video.getKey(), video.getValue()))) done++;
-        return SavedScreenshots.areNearlyAll(done, videos.size()) ? null
-                : new Progress(R.string.category_suggestions_screenshots, done, videos.size());
+            if (read.contains(SavedScreenshots.key(video.getKey(), video.getValue()))) done++;
+        if (!SavedScreenshots.areNearlyAll(done, videos.size())) readings.add(new Progress(text, done, videos.size()));
     }
 
     // what comes gets a higher id than what was there before
@@ -462,7 +477,9 @@ public final class CategorySuggestions {
             try (Cursor c = context.getContentResolver().query(VIDEOS, new String[]{VideoStore.Video.VideoColumns._ID,
                     VideoStore.MediaColumns.DATA, MediaStore.Video.VideoColumns.WIDTH, MediaStore.Video.VideoColumns.HEIGHT,
                     VideoStore.MediaColumns.SIZE, VideoStore.MediaColumns.DATE_MODIFIED}, null, null, null)) {
-                Map<String, byte[]> screenshots = SavedScreenshots.settled(readScreenshots(context), c == null ? 0 : c.getCount());
+                int count = c == null ? 0 : c.getCount();
+                Map<String, byte[]> screenshots = SavedScreenshots.settled(read(getScreenshots(context)), count);
+                Map<String, byte[]> sounds = SavedScreenshots.settled(read(getSounds(context)), count);
                 while (c != null && c.moveToNext()) {
                     String path = c.getString(1);
                     if (path == null) continue;
@@ -470,10 +487,10 @@ public final class CategorySuggestions {
                     library.indexes.put(path, library.ids.size());
                     library.ids.add(c.getLong(0));
                     library.paths.add(path);
-                    byte[] shots = screenshots.get(SavedScreenshots.key(path, c.getLong(4)));
+                    String key = SavedScreenshots.key(path, c.getLong(4));
                     library.mVideos.add(new VideoLikeness.Features(path, c.getInt(2), c.getInt(3), c.getLong(4), c.getLong(5),
                             thumbnail == null ? null : pictures.get(thumbnail.getName()),
-                            shots == null || shots.length == 0 ? null : shots));
+                            known(screenshots.get(key)), known(sounds.get(key))));
                 }
             }
             long videosRead = SystemClock.elapsedRealtime();
@@ -486,6 +503,11 @@ public final class CategorySuggestions {
             sProgress = null;
         }
         return library;
+    }
+
+    /** @return null for a video that can't be read or has none */
+    private static byte[] known(byte[] values) {
+        return values == null || values.length == 0 ? null : values;
     }
 
     /** @return the thumbnail of each video that has one, by video id. None is made. */

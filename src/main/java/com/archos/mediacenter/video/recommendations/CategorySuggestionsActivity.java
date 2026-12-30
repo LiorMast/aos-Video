@@ -48,8 +48,8 @@ import java.util.stream.Collectors;
 /**
  * The page to review the suggested categories (CategorySuggestions): the library videos without categories,
  * the ones that have some, and the ones that got theirs automatically, in groups of videos that are alike.
- * What is chosen for a group applies to its ticked videos, which then leave it; the rest of the page stays
- * as it is until it is opened again or another list is chosen.
+ * What is chosen for a group applies to its ticked videos, which stay together until each of their suggestions
+ * was given or refused; the rest of the page stays as it is until it is opened again or another list is chosen.
  */
 public class CategorySuggestionsActivity extends AppCompatActivity implements ReviewGroupsAdapter.Page {
 
@@ -187,10 +187,10 @@ public class CategorySuggestionsActivity extends AppCompatActivity implements Re
             for (int list : new int[]{WITHOUT, WITH}) if (mTabs.getTabAt(list).getText() == null) showCount(list, 0);
             return;
         }
-        CategorySuggestions.Progress screenshots = mReview.screenshots;
-        TextView text = findViewById(R.id.screenshots);
-        text.setVisibility(screenshots == null ? View.GONE : View.VISIBLE);
-        if (screenshots != null) text.setText(getString(screenshots.text, screenshots.done, screenshots.total));
+        TextView text = findViewById(R.id.readings);
+        text.setVisibility(mReview.readings.isEmpty() ? View.GONE : View.VISIBLE);
+        text.setText(mReview.readings.stream().map(reading -> getString(reading.text, reading.done, reading.total))
+                .collect(Collectors.joining("\n")));
         // stays while it is empty, for the last change to be taken back
         if (mTabs.getTabCount() == ADDED && !mReview.added.isEmpty()) mTabs.addTab(mTabs.newTab(), false);
         for (int list = 0; list < mTabs.getTabCount(); list++) {
@@ -235,12 +235,15 @@ public class CategorySuggestionsActivity extends AppCompatActivity implements Re
             return;
         }
         for (VideoTagsDb.Category category : group.suggestions) {
+            Set<Long> given = VideoTagsDb.linkedFrom(mReview.links, category.id);
+            given.add(category.id);
             Chip pill = CategoryPills.add(pills, getString(R.string.category_suggestions_add, category.name), false,
                     getString(R.string.video_tags_pill_add, category.name),
-                    v -> change(group, R.plurals.category_suggestions_given, category.name,
+                    v -> change(group, group.withoutSuggestions(given), R.plurals.category_suggestions_given, category.name,
                             context -> VideoTagsDb.INSTANCE.give(context, group.ticked, category.id)));
             CategoryPills.addCross(pill, getString(R.string.category_suggestions_refuse_one, category.name),
-                    v -> change(group, group.withoutSuggestion(category), R.plurals.category_suggestions_refused_one, category.name,
+                    v -> change(group, group.withoutSuggestions(Collections.singleton(category.id)),
+                            R.plurals.category_suggestions_refused_one, category.name,
                             context -> VideoTagsDb.INSTANCE.refuse(context, toTicked(group, Collections.singletonList(category)))));
             CategoryPills.openSettingsOnLongPress(pill, category.id);
         }
@@ -327,8 +330,9 @@ public class CategorySuggestionsActivity extends AppCompatActivity implements Re
 
             @Override
             public void onClosed() {
+                Set<Long> given = mDialog.getCategoriesOfAll();
                 mDialog = null;
-                if (mEdited && !isDestroyed()) replace(groups, group, group.withoutTicked());
+                if (mEdited && !isDestroyed()) replace(groups, group, group.withoutSuggestions(given));
             }
         });
         mDialog.show();
