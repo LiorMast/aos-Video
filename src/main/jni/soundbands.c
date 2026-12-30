@@ -157,6 +157,7 @@ static SwrContext *open_resampler(AVFrame *frame) {
 /* Decodes from where the file is, one channel at RATE. Returns how many of the wanted samples there are. */
 static int decode(AVFormatContext *format, int stream, AVCodecContext *codec, AVPacket *packet, AVFrame *frame, float *sound, int wanted) {
     SwrContext *swr = NULL;
+    int format_of_swr = 0, rate_of_swr = 0, channels_of_swr = 0;
     int count = 0;
     int more = 1;
     while (more && count < wanted) {
@@ -168,7 +169,15 @@ static int decode(AVFormatContext *format, int stream, AVCodecContext *codec, AV
         avcodec_send_packet(codec, more ? packet : NULL);
         av_packet_unref(packet);
         while (count < wanted && avcodec_receive_frame(codec, frame) >= 0) {
-            if (!swr && !(swr = open_resampler(frame))) break;
+            // the sound may change on the way, to fewer channels for one: the old resampler would read missing ones
+            if (!swr || frame->format != format_of_swr || frame->sample_rate != rate_of_swr
+                    || frame->ch_layout.nb_channels != channels_of_swr) {
+                swr_free(&swr);
+                if (!(swr = open_resampler(frame))) break;
+                format_of_swr = frame->format;
+                rate_of_swr = frame->sample_rate;
+                channels_of_swr = frame->ch_layout.nb_channels;
+            }
             uint8_t *at = (uint8_t *) (sound + count);
             int made = swr_convert(swr, &at, wanted - count, (const uint8_t **) frame->extended_data, frame->nb_samples);
             if (made > 0) count += made;
