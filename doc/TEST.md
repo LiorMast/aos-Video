@@ -25,7 +25,7 @@ With a JDK newer than the ones Robolectric knows (seen with 25), the classes wit
 JAVA_TOOL_OPTIONS="--add-exports=java.base/jdk.internal.access=ALL-UNNAMED" ./gradlew testNoamazonDebugUnitTest
 ```
 
-On a loaded machine a full run can fail one to three tests at random, for reasons that are in the tests: a null `activityThread` (the `nova-deferred-init` thread that `CustomApplication` starts in one test posts its work into the setup of the next one), a `FileSystemAlreadyExistsException` (Robolectric's font loader, when classes share a JVM), or `PlaybackNetworkRetryTest` missing its `setVideoURI` (it can empty the main looper just before the work is queued). Check that a failure is one of these, then run its class again alone.
+On a loaded machine a full run can fail one to three tests at random, for reasons that are in the tests: a null `activityThread` (the `nova-deferred-init` thread that `CustomApplication` starts in one test posts its work into the setup of the next one), or a `FileSystemAlreadyExistsException` (Robolectric's font loader, when classes share a JVM). Check that a failure is one of these, then run its class again alone.
 
 ### Test Reports
 - **HTML Report**: `Video/build/reports/tests/testNoamazonDebugUnitTest/index.html`

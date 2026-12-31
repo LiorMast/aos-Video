@@ -4,6 +4,7 @@ import android.app.Application;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Message;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -13,6 +14,7 @@ import org.robolectric.annotation.LooperMode;
 
 import java.lang.reflect.Field;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
@@ -49,7 +51,15 @@ public class PlaybackNetworkRetryTest {
     public void retryReopensSourceAndRetainsLivePositionAfterFrontendPause() throws Exception {
         PlayerService service = new PlayerService();
         Player player = mock(Player.class);
-        Handler handler = spy(new Handler(Looper.getMainLooper()));
+        CountDownLatch queued = new CountDownLatch(1);
+        Handler handler = new Handler(Looper.getMainLooper()) {
+            @Override
+            public boolean sendMessageAtTime(Message message, long uptimeMillis) {
+                boolean sent = super.sendMessageAtTime(message, uptimeMillis);
+                queued.countDown(); // only now: a spy tells of the call before the message is in the queue
+                return sent;
+            }
+        };
         Uri uri = Uri.parse("sftp://server/video.mp4");
         CountDownLatch subtitles = new CountDownLatch(1);
         set(service, "mPlayer", player);
@@ -76,7 +86,7 @@ public class PlaybackNetworkRetryTest {
         verify(player, never()).setVideoURI(any(), any());
 
         subtitles.countDown();
-        verify(handler, timeout(2000)).post(any(Runnable.class));
+        assertTrue("reopened once the subtitles are ready", queued.await(10, TimeUnit.SECONDS));
         shadowOf(Looper.getMainLooper()).idle();
         verify(player).setVideoURI(uri, null);
     }
