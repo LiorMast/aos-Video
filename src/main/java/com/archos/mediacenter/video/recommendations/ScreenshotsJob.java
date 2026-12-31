@@ -20,7 +20,10 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.database.Cursor;
 import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
@@ -53,20 +56,22 @@ import java.util.function.Function;
  * Looks at the thumbnails of the library videos that it has not looked at yet (PictureModel), takes the
  * screenshots of the videos that have none yet (SavedScreenshots), then listens to the ones it has not
  * listened to yet (Sounds), while the device is charging and the network costs nothing, whether
- * the app is open or not. It waits while something is playing. Runs in a process of its own
- * (AndroidManifest.xml), which a damaged video may end; no other process writes these files.
+ * the app is open or not. It waits while something is playing. NewVideosJob does the same for the newest
+ * videos on battery. Both run in a process of their own (AndroidManifest.xml), which a damaged video may
+ * end, one after the other; no other process writes these files.
  */
-public final class ScreenshotsJob extends JobService implements SavedScreenshots.Source {
+public class ScreenshotsJob extends JobService implements SavedScreenshots.Source {
 
     private static final Logger log = LoggerFactory.getLogger(ScreenshotsJob.class);
 
-    private static final int JOB_ID = 1; // NetworkScannerUtil has 0
+    private static final int JOB_ID = 1; // NetworkScannerUtil has 0, NewVideosJob 2
     // Android ends a job after 10 minutes: this one goes on in a next one
     private static final long TURN_MS = 9 * 60_000;
     // until it looks for new videos, or for a server that was in trouble. Up to twice that while the screen is off
     private static final long LATER_MS = 3600_000;
-    // until it goes on after it ended the process
-    private static final long RESTART_MS = 5_000;
+    // until it goes on after it ended the process. That took 6 seconds once: a job that starts before is lost
+    // with it, and then waits for Android
+    private static final long RESTART_MS = 30_000;
     // one video that takes longer than that hangs
     private static final long MAX_VIDEO_MS = 60_000;
     private static final long PLAYING_CHECK_MS = 10_000;
@@ -90,20 +95,29 @@ public final class ScreenshotsJob extends JobService implements SavedScreenshots
         }
     };
 
-    /** Has the job run once it can, unless it is waiting for that or running already. */
+    /** Has the jobs run once they can, except one that is waiting for that or running already. */
     public static void schedule(Context context) {
-        for (JobInfo job : context.getSystemService(JobScheduler.class).getAllPendingJobs())
-            if (job.getId() == JOB_ID) return;
-        schedule(context, in(context, 0));
+        scheduleIfNone(context, in(context, 0).build());
+        // before, a job can't wait for a change nor for the battery
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) scheduleIfNone(context, NewVideosJob.in(context, 0).build());
     }
 
-    private static void schedule(Context context, JobInfo.Builder job) {
-        context.getSystemService(JobScheduler.class).schedule(job.build());
+    private static void scheduleIfNone(Context context, JobInfo job) {
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        for (JobInfo pending : scheduler.getAllPendingJobs()) if (pending.getId() == job.getId()) return;
+        scheduler.schedule(job);
+    }
+
+    final void schedule(JobInfo.Builder job) {
+        getSystemService(JobScheduler.class).schedule(job.build());
     }
 
     private static JobInfo.Builder in(Context context, long delayMs) {
-        return new JobInfo.Builder(JOB_ID, new ComponentName(context, ScreenshotsJob.class))
-                .setRequiresCharging(true)
+        return in(context, delayMs, JOB_ID, ScreenshotsJob.class).setRequiresCharging(true);
+    }
+
+    static JobInfo.Builder in(Context context, long delayMs, int id, Class<? extends ScreenshotsJob> job) {
+        return new JobInfo.Builder(id, new ComponentName(context, job))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
                 .setMinimumLatency(delayMs)
                 .setPersisted(true)
@@ -111,14 +125,31 @@ public final class ScreenshotsJob extends JobService implements SavedScreenshots
                 .setBackoffCriteria(JobInfo.DEFAULT_INITIAL_BACKOFF_MILLIS, JobInfo.BACKOFF_POLICY_LINEAR);
     }
 
+    /** @return this job, in that time */
+    JobInfo.Builder in(long delayMs) {
+        return in(this, delayMs);
+    }
+
+    /** @return the sizes of the videos to read, by path, the newest first */
+    Map<String, Long> readVideos() {
+        return readVideos(this);
+    }
+
+    /**
+     * Ends this turn and schedules the next one.
+     * @param goOn whether there is more to do right away
+     */
+    void finish(JobParameters params, boolean goOn) {
+        jobFinished(params, false);
+        // on the main thread, after the end of this one was told there
+        mHandler.post(() -> schedule(in(goOn ? 0 : LATER_MS)));
+    }
+
     @Override
     public boolean onStartJob(JobParameters params) {
         mTurn = new Thread(() -> {
             boolean goOn = run();
-            if (isStopped(Thread.currentThread())) return; // comes back by itself
-            jobFinished(params, false);
-            // on the main thread, after the end of this one was told there
-            mHandler.post(() -> schedule(this, in(this, goOn ? 0 : LATER_MS)));
+            if (!isStopped(Thread.currentThread())) finish(params, goOn); // else it comes back by itself
         }, "Screenshots");
         mTurn.start();
         return true;
@@ -154,13 +185,14 @@ public final class ScreenshotsJob extends JobService implements SavedScreenshots
                 if (more) videos[0]++;
                 return more;
             };
-            Map<String, Long> all = readVideos(this);
+            Map<String, Long> all = readVideos();
             lookAtThumbnails(all, goOn);
             SavedScreenshots screenshots = new SavedScreenshots(getFolder(this));
             screenshots.take(all, this, goOn, AT_ONCE);
             all.keySet().removeIf(screenshots::isMissing); // they would be looked for once more
             Sounds.saved(getFolder(this)).take(all, mSounds, goOn, AT_ONCE);
-            boolean more = SystemClock.elapsedRealtime() - start >= TURN_MS;
+            // the next turn waits for the network
+            boolean more = SystemClock.elapsedRealtime() - start >= TURN_MS || !hasNetwork();
             if (log.isDebugEnabled()) log.debug("run: {} videos in {} ms, more {}", videos[0],
                     SystemClock.elapsedRealtime() - start, more);
             return more;
@@ -182,6 +214,13 @@ public final class ScreenshotsJob extends JobService implements SavedScreenshots
         }
     }
 
+    /** @return false also while Android keeps the network from the app: on battery, soon after the screen went off */
+    @SuppressWarnings("deprecation") // getActiveNetwork() gives the network even then if there is a VPN
+    private boolean hasNetwork() {
+        NetworkInfo network = getSystemService(ConnectivityManager.class).getActiveNetworkInfo();
+        return network != null && network.isConnected();
+    }
+
     private void waitWhilePlaying(Thread turn, long start) {
         AudioManager audio = getSystemService(AudioManager.class);
         while (audio.isMusicActive() && !isStopped(turn) && SystemClock.elapsedRealtime() - start < TURN_MS)
@@ -192,15 +231,19 @@ public final class ScreenshotsJob extends JobService implements SavedScreenshots
         return new File(context.getFilesDir(), "category_suggestions");
     }
 
-    /** @return the sizes of the videos to read, by path, the newest first */
+    /** @return the sizes of the videos that may be read, by path, the newest first */
     static Map<String, Long> readVideos(Context context) {
+        return readVideos(context, Integer.MAX_VALUE);
+    }
+
+    static Map<String, Long> readVideos(Context context, int max) {
         boolean remote = PreferenceManager.getDefaultSharedPreferences(context)
                 .getBoolean(VideoProvider.PREFERENCE_CREATE_REMOTE_THUMBS, false);
         Map<String, Long> videos = new LinkedHashMap<>();
         try (Cursor c = context.getContentResolver().query(VideoStore.Video.Media.EXTERNAL_CONTENT_URI,
                 new String[]{VideoStore.MediaColumns.DATA, VideoStore.MediaColumns.SIZE}, null, null,
                 VideoStore.MediaColumns.DATE_ADDED + " DESC")) {
-            while (c != null && c.moveToNext()) {
+            while (c != null && videos.size() < max && c.moveToNext()) {
                 String path = c.getString(0);
                 if (path != null && (remote || FileUtils.isLocal(Uri.parse(path)))) videos.put(path, c.getLong(1));
             }
@@ -247,7 +290,7 @@ public final class ScreenshotsJob extends JobService implements SavedScreenshots
         log.warn("giveUp: a video hangs, the process ends");
         // left to the system, it may take an hour to start again while the screen is off: only a deadline wakes
         // the device up. If nothing came from the server before, it is the one that hangs
-        schedule(this, mAnswered ? in(this, RESTART_MS).setOverrideDeadline(RESTART_MS) : in(this, LATER_MS));
+        schedule(mAnswered ? in(RESTART_MS).setOverrideDeadline(RESTART_MS) : in(LATER_MS));
         Process.killProcess(Process.myPid());
     }
 

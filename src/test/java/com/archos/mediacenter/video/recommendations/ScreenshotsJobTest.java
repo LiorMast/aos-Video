@@ -20,6 +20,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.media.AudioManager;
 import android.media.MediaMetadataRetriever;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
 import android.os.Process;
 
 import androidx.preference.PreferenceManager;
@@ -39,6 +41,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowMediaMetadataRetriever;
+import org.robolectric.shadows.ShadowNetworkInfo;
 import org.robolectric.shadows.ShadowProcess;
 import org.robolectric.shadows.util.DataSource;
 
@@ -52,8 +55,10 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -138,16 +143,94 @@ public class ScreenshotsJobTest {
     @Test
     public void itRunsWhileChargingWithoutPayingForTheNetwork() {
         ScreenshotsJob.schedule(mContext);
-        List<JobInfo> jobs = getJobs();
-        assertEquals(1, jobs.size());
-        assertTrue(jobs.get(0).isRequireCharging());
-        assertEquals(JobInfo.NETWORK_TYPE_UNMETERED, jobs.get(0).getNetworkType());
-        assertTrue("also after the device started again", jobs.get(0).isPersisted());
+        JobInfo job = getJob(ScreenshotsJob.class);
+        assertTrue(job.isRequireCharging());
+        assertEquals(JobInfo.NETWORK_TYPE_UNMETERED, job.getNetworkType());
+        assertTrue("also after the device started again", job.isPersisted());
         assertEquals("a few videos in a row that end the process don't stop it for hours",
-                JobInfo.BACKOFF_POLICY_LINEAR, jobs.get(0).getBackoffPolicy());
-        // scheduling it again would stop the one that is running
+                JobInfo.BACKOFF_POLICY_LINEAR, job.getBackoffPolicy());
+    }
+
+    @Test
+    public void theNewVideosAreReadOnBatteryToo() {
         ScreenshotsJob.schedule(mContext);
-        assertEquals(jobs.get(0), getJobs().get(0));
+        JobInfo job = getJob(NewVideosJob.class);
+        assertFalse(job.isRequireCharging());
+        assertTrue(job.isRequireBatteryNotLow());
+        assertEquals(JobInfo.NETWORK_TYPE_UNMETERED, job.getNetworkType());
+        assertNull("at once when the app opens", job.getTriggerContentUris());
+    }
+
+    @Test
+    public void theJobsThatWaitOrRunAreLeftAlone() {
+        ScreenshotsJob.schedule(mContext);
+        List<JobInfo> jobs = getJobs();
+        assertEquals(2, jobs.size());
+        // scheduling them again would stop the ones that are running
+        ScreenshotsJob.schedule(mContext);
+        for (JobInfo job : jobs) assertSame(job, mContext.getSystemService(JobScheduler.class).getPendingJob(job.getId()));
+    }
+
+    private JobInfo getJob(Class<?> service) {
+        return getJobs().stream().filter(job -> job.getService().getClassName().equals(service.getName())).findFirst().orElseThrow();
+    }
+
+    @Test
+    public void onBatteryOnlyTheNewestVideosAreRead() {
+        for (int i = 1; i <= 1000; i++) add(i, "/storage/" + i + ".mp4", i);
+        List<String> videos = new ArrayList<>(Robolectric.setupService(NewVideosJob.class).readVideos().keySet());
+        assertEquals("what comes in on a busy day, not a whole library", 200, videos.size());
+        assertEquals("/storage/1000.mp4", videos.get(0));
+        assertEquals("/storage/801.mp4", videos.get(199));
+        assertEquals(1000, Robolectric.setupService(ScreenshotsJob.class).readVideos().size());
+    }
+
+    @Test
+    public void afterTheNewVideosItWaitsForTheLibraryToChange() throws Exception {
+        addReadable(5);
+        NewVideosJob job = Robolectric.setupService(NewVideosJob.class);
+        job.onStartJob(null);
+        // Robolectric may have the timer of a video that hangs go off early, which schedules a job without a trigger
+        TestLibrary.await(() -> getJobs().stream().anyMatch(next -> next.getTriggerContentUris() != null));
+        assertEquals(5, new SavedScreenshots(ScreenshotsJob.getFolder(mContext)).read().size());
+        assertEquals(5, Sounds.saved(ScreenshotsJob.getFolder(mContext)).read().size());
+
+        JobInfo next = getJob(NewVideosJob.class);
+        JobInfo.TriggerContentUri[] triggers = next.getTriggerContentUris();
+        assertEquals(1, triggers.length);
+        assertEquals(VideoStore.ALL_CONTENT_URI, triggers[0].getUri());
+        assertEquals(JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS, triggers[0].getFlags());
+        assertFalse(next.isRequireCharging());
+        assertTrue(next.isRequireBatteryNotLow());
+        // Android keeps the changes made during this turn for the next one, unless it is told that this one ended
+        assertFalse(shadowOf(job).getIsJobFinished());
+    }
+
+    @Test
+    public void ifTheNetworkIsCutOffTheNewVideosWaitForItAndNotForTheNextChange() throws Exception {
+        addReadable(1);
+        // what Android gives an app that it cuts off. The network itself is still there, behind a VPN getActiveNetwork() gives it
+        ConnectivityManager networks = mContext.getSystemService(ConnectivityManager.class);
+        shadowOf(networks).setActiveNetworkInfo(ShadowNetworkInfo.newInstance(NetworkInfo.DetailedState.BLOCKED,
+                ConnectivityManager.TYPE_WIFI, 0, true, NetworkInfo.State.DISCONNECTED));
+        assertNotNull(networks.getActiveNetwork());
+        NewVideosJob job = Robolectric.setupService(NewVideosJob.class);
+        job.onStartJob(null);
+        TestLibrary.await(() -> shadowOf(job).getIsJobFinished() && getJobs().size() == 1);
+        JobInfo next = getJob(NewVideosJob.class);
+        assertNull("no change needed", next.getTriggerContentUris());
+        assertEquals(0, next.getMinLatencyMillis());
+        assertEquals("Android starts it once the network is back", JobInfo.NETWORK_TYPE_UNMETERED, next.getNetworkType());
+    }
+
+    @Test
+    public void aNewVideoThatHangsDoesNotHaveTheOthersWaitForTheCharger() throws Exception {
+        addReadable(1);
+        NewVideosJob job = Robolectric.setupService(NewVideosJob.class);
+        assertNotNull(job.take(new File(mFolder.getRoot(), "1.mp4").getPath()));
+        job.giveUp();
+        assertGoesOnSoon();
+        assertFalse(getJob(NewVideosJob.class).isRequireCharging());
     }
 
     @Test
@@ -311,7 +394,7 @@ public class ScreenshotsJobTest {
     private void assertGoesOnSoon() {
         assertEquals(1, getJobs().size());
         long delay = getJobs().get(0).getMinLatencyMillis();
-        assertTrue("once the process is gone: " + delay, delay > 0 && delay <= 10_000);
+        assertTrue("once the process is gone, which took 6 seconds once: " + delay, delay >= 20_000 && delay <= 60_000);
         assertEquals("only a deadline wakes the device up", delay, getJobs().get(0).getMaxExecutionDelayMillis());
     }
 

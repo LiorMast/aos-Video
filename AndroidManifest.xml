@@ -1401,11 +1401,17 @@
             android:enabled="true"
             tools:ignore="ExportedService"/>
 
-        <!-- Takes screenshots of the library videos while charging, to compare them -->
+        <!-- Take screenshots of the library videos and listen to them, to compare them: of all while
+            charging, of the newest ones on battery too. In one process, since they write the same files -->
         <service
             android:name=".recommendations.ScreenshotsJob"
             android:process=":scanner"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <service
+            android:name=".recommendations.NewVideosJob"
+            android:process=":scanner"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            tools:targetApi="26"/>
 
         <!-- Service doing the import -->
         <service android:name="com.archos.mediaprovider.video.VideoStoreImportService"/>
