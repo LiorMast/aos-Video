@@ -68,6 +68,9 @@ import java.util.Map;
  */
 public class MultipleSelectionManager implements ActionMode.Callback {
 
+    // the menu group of what only the page does with them (Browser.addSelectionActions)
+    private static final int PAGE_ACTIONS = 1;
+
     private final Browser mBrowser;
     private final AbsListView mArchosGridView;
     private final SharedPreferences mPreferences;
@@ -123,6 +126,7 @@ public class MultipleSelectionManager implements ActionMode.Callback {
 
     @Override
     public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+        mBrowser.addSelectionActions(menu, PAGE_ACTIONS);
         menu.add(0, R.string.select_range, 0, R.string.select_range).setIcon(R.drawable.ic_menu_select_range).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         menu.add(0, R.string.select_all, 0, R.string.select_all).setIcon(R.drawable.ic_menu_select_all).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
         menu.add(0, R.string.video_tags_categories, 0, R.string.video_tags_categories).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
@@ -166,6 +170,7 @@ public class MultipleSelectionManager implements ActionMode.Callback {
                 : mBrowser.getString(mRange.hasStart() ? R.string.select_range_last : R.string.select_range_first));
         MenuItemCompat.setIconTintList(menu.findItem(R.string.select_range), ColorStateList.valueOf(
                 ContextCompat.getColor(mAppContext, mRange.isOn() ? R.color.lightblue400 : R.color.white)));
+        menu.setGroupVisible(PAGE_ACTIONS, hasVideo);
         menu.findItem(R.string.video_tags_categories).setVisible(hasVideo);
         menu.findItem(R.string.video_browser_unindex_file).setVisible(areAllIndexed && !ticked.isEmpty());
         menu.findItem(R.string.video_browser_index_file).setVisible(!areAllIndexed && areFiles && areNotLocal);
@@ -205,6 +210,9 @@ public class MultipleSelectionManager implements ActionMode.Callback {
             return true;
         } else if (actionId == R.string.mark_as_not_watched) {
             setWatched(false);
+            return true;
+        } else if (mBrowser.onSelectionAction(actionId, tickedVideos())) {
+            destroyActionBar();
             return true;
         }
         return false;

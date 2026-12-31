@@ -54,6 +54,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -79,7 +80,7 @@ public class RecommendationsTest {
             sOnQuery.accept(projection);
             String table = uri.getPath().endsWith("/video/thumbnails") ? VideoOpenHelper.VIDEOTHUMBNAIL_TABLE_NAME
                     : VideoOpenHelper.VIDEO_VIEW_NAME;
-            return sDatabase.query(table, projection, selection, args, null, null, sort);
+            return sDatabase.query(table, projection, selection, args, uri.getQueryParameter("group"), null, sort);
         }
 
         @Override
@@ -185,6 +186,17 @@ public class RecommendationsTest {
         List<Long> left = recommended(1, 3);
         assertEquals(3, left.size());
         assertTrue(!left.contains(best));
+    }
+
+    @Test
+    public void aPageGetsAsManyVideosAsItAsksForAmongTheOnesItKeeps() {
+        for (long id = 1; id <= 9; id++) addVideo(id, "Git");
+        List<Long> all = Recommendations.forVideo(mContext, 1, path(1), "1", 100);
+        assertEquals("in the order of the row", recommended(1, 100), all);
+        List<Long> kept = Recommendations.forVideo(mContext, 1, path(1), "_id > 4", 3);
+        assertEquals(all.stream().filter(id -> id > 4).limit(3).collect(Collectors.toList()), kept);
+        assertEquals(3, kept.size());
+        assertEquals(Collections.emptyList(), Recommendations.forVideo(mContext, 1, path(1), "0", 3));
     }
 
     @Test

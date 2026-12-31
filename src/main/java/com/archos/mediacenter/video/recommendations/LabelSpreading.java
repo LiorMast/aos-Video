@@ -160,16 +160,22 @@ final class LabelSpreading {
      */
     float[] confidences(int video) {
         float[] confidences = new float[mCount];
-        float[] scores = mScores[video];
-        if (scores[mCount] <= NOTHING) return confidences;
-        int[] own = mCategories[video];
-        for (int category = 0; category < mCount; category++) {
-            double confidence = Math.max(0, scores[category] + CAUTION * mShares[category]) / (scores[mCount] + CAUTION);
-            if (own.length > 0) confidence = withOwn(confidence, own, category);
-            confidences[category] = (float) (confidence * mTrust[category]);
-        }
-        for (int category : own) confidences[category] = 0;
+        for (int category = 0; category < mCount; category++)
+            confidences[category] = (float) (confidence(video, category) * mTrust[category]);
+        for (int category : mCategories[video]) confidences[category] = 0;
         return confidences;
+    }
+
+    /**
+     * @return how sure the category is for the video, leaving out how often it was refused for others: that
+     * lowers it as much for every video, so it tells nothing about which ones belong to the category
+     */
+    double confidence(int video, int category) {
+        float[] scores = mScores[video];
+        if (scores[mCount] <= NOTHING) return 0;
+        double confidence = Math.max(0, scores[category] + CAUTION * mShares[category]) / (scores[mCount] + CAUTION);
+        int[] own = mCategories[video];
+        return own.length > 0 ? withOwn(confidence, own, category) : confidence;
     }
 
     /** Raises or lowers the odds by how often the category goes with the ones the video has. */

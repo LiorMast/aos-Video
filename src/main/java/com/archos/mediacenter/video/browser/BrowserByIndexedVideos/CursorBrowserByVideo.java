@@ -15,6 +15,7 @@
 
 package com.archos.mediacenter.video.browser.BrowserByIndexedVideos;
 
+import android.content.Context;
 import android.database.Cursor;
 import android.os.Bundle;
 import android.view.Menu;
@@ -160,10 +161,14 @@ abstract public class CursorBrowserByVideo extends BrowserByVideoObjects impleme
         mThumbnailRequester = new ThumbnailRequesterVideo(mThumbnailEngine, (PresenterAdapterByCursor) mBrowserAdapter);
     }
 
+    protected CursorAdapterByVideo createAdapter(Context context, Cursor cursor) {
+        return new CursorAdapterByVideo(context, cursor);
+    }
+
     @Override
     protected void setupAdapter(boolean createNewAdapter) {
         if (createNewAdapter || mBrowserAdapter == null) {
-            mBrowserAdapter = new CursorAdapterByVideo(mContext, mCursor);
+            mBrowserAdapter = createAdapter(mContext, mCursor);
             BrowserByVideoObjects.setPresenters(getActivity(), this, (PresenterAdapterInterface) mBrowserAdapter, mViewMode);
         } else {
             PresenterAdapterByCursor adapter = (PresenterAdapterByCursor)mBrowserAdapter;

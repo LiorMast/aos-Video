@@ -22,13 +22,19 @@ import java.util.Random;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
-public class SoundTableTest {
+public class ValueTableTest {
 
-    private final List<byte[]> mSounds = new ArrayList<>();
+    private static final int LENGTH = 97;
 
-    // each one sounds like no other
-    private static byte[] sound(int seed) {
-        byte[] values = new byte[Sounds.LENGTH];
+    private final List<byte[]> mVideos = new ArrayList<>();
+
+    private static ValueTable table(List<byte[]> videos) {
+        return new ValueTable(videos, LENGTH, 0.4 * Math.PI);
+    }
+
+    // each one is like no other
+    private static byte[] values(int seed) {
+        byte[] values = new byte[LENGTH];
         new Random(seed).nextBytes(values);
         return values;
     }
@@ -41,15 +47,15 @@ public class SoundTableTest {
     }
 
     // enough others to tell what is usual
-    private SoundTable amongOthers() {
-        for (int i = 0; i < 200; i++) mSounds.add(sound(1000 + i));
-        return new SoundTable(mSounds);
+    private ValueTable amongOthers() {
+        for (int i = 0; i < 200; i++) mVideos.add(values(1000 + i));
+        return table(mVideos);
     }
 
     @Test
-    public void whatSoundsTheSameIsAlike() {
-        mSounds.addAll(Arrays.asList(sound(1), sound(1), sound(2), mix(sound(1), sound(3), 80)));
-        SoundTable table = amongOthers();
+    public void theSameValuesAreAlike() {
+        mVideos.addAll(Arrays.asList(values(1), values(1), values(2), mix(values(1), values(3), 80)));
+        ValueTable table = amongOthers();
         assertEquals(1, table.similarity(0, 1), 0.01);
         assertEquals(0, table.similarity(0, 2), 0.01);
         float mostly = table.similarity(0, 3);
@@ -60,37 +66,45 @@ public class SoundTableTest {
     @Test
     public void whatEveryoneHasTellsNothing() {
         // one half is the same in the whole library
-        for (int i = 0; i < 2; i++) mSounds.add(mix(sound(5), sound(10 + i), 48));
-        for (int i = 0; i < 200; i++) mSounds.add(mix(sound(5), sound(1000 + i), 48));
-        assertEquals(0, new SoundTable(mSounds).similarity(0, 1), 0.01);
+        for (int i = 0; i < 2; i++) mVideos.add(mix(values(5), values(10 + i), 48));
+        for (int i = 0; i < 200; i++) mVideos.add(mix(values(5), values(1000 + i), 48));
+        assertEquals(0, table(mVideos).similarity(0, 1), 0.01);
     }
 
     @Test
-    public void anUnknownSoundIsLikeNoOther() {
-        mSounds.addAll(Arrays.asList(null, null, sound(1)));
-        SoundTable table = amongOthers();
+    public void aVideoWithoutValuesIsLikeNoOther() {
+        mVideos.addAll(Arrays.asList(null, null, values(1)));
+        ValueTable table = amongOthers();
         assertEquals(0, table.similarity(0, 1), 0);
         assertEquals(0, table.similarity(0, 2), 0);
         assertEquals(0, table.similarity(2, 0), 0);
     }
 
     @Test
-    public void withoutAnotherSoundThereIsNothingToCompare() {
-        mSounds.addAll(Arrays.asList(sound(1), null));
-        assertEquals(0, new SoundTable(mSounds).similarity(0, 0), 0);
-        assertEquals(0, new SoundTable(Arrays.asList(null, null)).similarity(0, 1), 0);
+    public void withoutAnotherVideoThereIsNothingToCompare() {
+        mVideos.addAll(Arrays.asList(values(1), null));
+        assertEquals(0, table(mVideos).similarity(0, 0), 0);
+        assertEquals(0, table(Arrays.asList(null, null)).similarity(0, 1), 0);
     }
 
     @Test
     public void theSimilaritiesToAllAreTheSameAsBetweenTwo() {
-        mSounds.addAll(Arrays.asList(sound(1), mix(sound(1), sound(3), 80), null));
-        SoundTable table = amongOthers();
-        float[] all = new float[mSounds.size()];
+        mVideos.addAll(Arrays.asList(values(1), mix(values(1), values(3), 80), null));
+        ValueTable table = amongOthers();
+        float[] all = new float[mVideos.size()];
         Arrays.fill(all, 1);
         table.addSimilarities(0, 0.5f, all);
         for (int i = 0; i < all.length; i++) assertEquals("video " + i, 1 + 0.5f * table.similarity(0, i), all[i], 1e-6);
-        all = new float[mSounds.size()];
+        all = new float[mVideos.size()];
         table.addSimilarities(2, 0.5f, all);
         for (float one : all) assertEquals(0, one, 0);
+    }
+
+    @Test
+    public void howFarApartNothingIsInCommonAnyMoreIsUpToTheCaller() {
+        mVideos.addAll(Arrays.asList(values(1), mix(values(1), values(3), 60)));
+        float narrow = amongOthers().similarity(0, 1);
+        float wide = new ValueTable(mVideos, LENGTH, 0.5 * Math.PI).similarity(0, 1);
+        assertTrue(narrow + " and " + wide, narrow > 0 && wide > narrow && wide < 1);
     }
 }

@@ -81,7 +81,7 @@ public class CategorySuggestionsActivityTest {
     }
 
     private void open() {
-        mPage = Robolectric.buildActivity(CategorySuggestionsActivity.class).setup().get();
+        mPage = mLibrary.open(Robolectric.buildActivity(CategorySuggestionsActivity.class));
         awaitGroups();
     }
 

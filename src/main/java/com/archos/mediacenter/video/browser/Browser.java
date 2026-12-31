@@ -814,6 +814,7 @@ public abstract class Browser extends Fragment implements AbsListView.OnScrollLi
                 loading.setVisibility(View.GONE);
 
             if (emptyView != null) {
+                emptyView.setVisibility(View.VISIBLE); // hidden if there was something before
                 // Update the text of the empty view
                 TextView emptyViewText = (TextView)emptyView.findViewById(R.id.empty_view_text);
                 TextViewCompat.setTextAppearance(emptyViewText, android.R.style.TextAppearance_Large);
@@ -1004,6 +1005,15 @@ public abstract class Browser extends Fragment implements AbsListView.OnScrollLi
      * its menu (which its details page has too)
      */
     protected boolean selectsOnLongPress() {
+        return false;
+    }
+
+    /** Adds what only this page does with the selected videos to the bar of the multiple selection, in that group. */
+    public void addSelectionActions(Menu menu, int group) {
+    }
+
+    /** @return true if it was one of these actions: the selection ends */
+    public boolean onSelectionAction(int actionId, List<Video> videos) {
         return false;
     }
 

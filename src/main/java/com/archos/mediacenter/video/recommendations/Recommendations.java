@@ -35,9 +35,12 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.LongPredicate;
 
 /**
  * The library videos to recommend for one of them (RecommendationIndex), with the weights chosen on the
@@ -119,17 +122,52 @@ public final class Recommendations {
 
     /** @return at most limit videos, the first ones to show first */
     static synchronized List<Video> forVideo(Context context, long id, String path, int limit) {
-        Weights weights = getWeights(context);
-        if (limit <= 0 || weights.areZero()) return Collections.emptyList();
-        if (sIndex == null) refreshIndex(context);
+        if (limit <= 0) return Collections.emptyList();
         long start = SystemClock.elapsedRealtime();
-        List<Long> categories = new ArrayList<>();
-        for (VideoTagsDb.Category category : VideoTagsDb.INSTANCE.getCategories(context, path)) categories.add(category.id);
-        List<Long> ids = sIndex.rank(new RecommendationIndex.Item(id, path, categories), readHabits(context), sGroups,
-                weights, limit + SPARE_VIDEOS);
-        List<Video> videos = readVideos(context, ids);
+        List<Video> videos = readVideos(context, rank(context, id, path, limit + SPARE_VIDEOS, other -> true));
         if (log.isDebugEnabled()) log.debug("forVideo: {} videos {} ms", videos.size(), SystemClock.elapsedRealtime() - start);
         return videos.size() > limit ? new ArrayList<>(videos.subList(0, limit)) : videos;
+    }
+
+    /**
+     * The same for a page that keeps some videos only. The index is then brought up to date in the background.
+     * @param selection the condition of the videos it keeps, on the media library's video table
+     * @return their ids, the first ones to show first
+     */
+    static List<Long> forVideo(Context context, long id, String path, String selection, int limit) {
+        List<Long> ids = rank(context, id, path, limit, readIds(context, selection)::contains);
+        Context appContext = context.getApplicationContext();
+        sWorker.execute(() -> update(appContext));
+        return ids;
+    }
+
+    private static synchronized List<Long> rank(Context context, long id, String path, int limit, LongPredicate shown) {
+        Weights weights = getWeights(context);
+        if (weights.areZero()) return Collections.emptyList();
+        if (sIndex == null) refreshIndex(context);
+        List<Long> categories = new ArrayList<>();
+        for (VideoTagsDb.Category category : VideoTagsDb.INSTANCE.getCategories(context, path)) categories.add(category.id);
+        return sIndex.rank(new RecommendationIndex.Item(id, path, categories), readHabits(context), sGroups, weights, limit, shown);
+    }
+
+    /** @return the ids of the videos of the media library that meet the condition */
+    static Set<Long> readIds(Context context, String selection) {
+        Set<Long> ids = new HashSet<>();
+        try (Cursor c = context.getContentResolver().query(VIDEOS, new String[]{VideoStore.Video.VideoColumns._ID},
+                selection, null, null)) {
+            while (c != null && c.moveToNext()) ids.add(c.getLong(0));
+        }
+        return ids;
+    }
+
+    /** @return the paths of the videos with these ids that are in the media library */
+    static Map<Long, String> readPaths(Context context, List<Long> ids) {
+        Map<Long, String> paths = new HashMap<>();
+        try (Cursor c = context.getContentResolver().query(VIDEOS, new String[]{VideoStore.Video.VideoColumns._ID,
+                VideoStore.MediaColumns.DATA}, VideoStore.Video.VideoColumns._ID + " IN (" + TextUtils.join(",", ids) + ")", null, null)) {
+            while (c != null && c.moveToNext()) paths.put(c.getLong(0), c.getString(1));
+        }
+        return paths;
     }
 
     /** Brings the index and the groups up to date with the library. */

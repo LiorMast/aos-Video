@@ -77,6 +77,37 @@ public class ScreenshotsJobTest {
         }
     }
 
+    /** Instead of the model, which doesn't run here: it sees how wide the picture is. */
+    @Implements(PictureModel.class)
+    public static class ShadowPictureModel {
+        @Implementation
+        protected void __constructor__(Context context) {
+            // nothing to open
+        }
+
+        @Implementation
+        protected byte[] see(Bitmap bitmap) {
+            byte[] seen = new byte[PictureModel.LENGTH];
+            Arrays.fill(seen, (byte) bitmap.getWidth());
+            return seen;
+        }
+
+        @Implementation
+        protected void close() {
+            // nothing to close
+        }
+    }
+
+    /** One that opens but doesn't work. */
+    @Implements(PictureModel.class)
+    public static class ShadowBrokenModel extends ShadowPictureModel {
+        @Implementation
+        @Override
+        protected byte[] see(Bitmap bitmap) {
+            throw new IllegalStateException("for the test");
+        }
+    }
+
     @Rule
     public final TestLibrary mLibrary = new TestLibrary();
     @Rule
@@ -170,6 +201,65 @@ public class ScreenshotsJobTest {
         TestLibrary.await(() -> shadowOf(job).getIsJobFinished() && getJobs().size() == 1);
         assertEquals(5, new SavedScreenshots(ScreenshotsJob.getFolder(mContext)).read().size());
         assertTrue("it looks for new ones later", getJobs().get(0).getMinLatencyMillis() >= 3600_000);
+    }
+
+    private Map<String, byte[]> takeTurn() throws IOException {
+        ScreenshotsJob job = Robolectric.setupService(ScreenshotsJob.class);
+        job.onStartJob(null);
+        TestLibrary.await(() -> shadowOf(job).getIsJobFinished());
+        return PictureModel.saved(ScreenshotsJob.getFolder(mContext)).read();
+    }
+
+    private String key(int id) {
+        return SavedScreenshots.key(new File(mFolder.getRoot(), id + ".mp4").getPath(), id);
+    }
+
+    @Test
+    @Config(shadows = {ShadowSoundBands.class, ShadowPictureModel.class})
+    public void aTurnLooksAtTheThumbnailsThereAre() throws Exception {
+        addReadable(3);
+        mLibrary.addThumbnail(1, true);
+        mLibrary.addThumbnail(3, false);
+        Map<String, byte[]> seen = takeTurn();
+        assertEquals(TestLibrary.set(key(1), key(3)), seen.keySet());
+        assertEquals(PictureModel.LENGTH, seen.get(key(1)).length);
+        assertEquals("the thumbnail, not the video", (byte) 128, seen.get(key(1))[0]);
+        assertEquals("the videos are read all the same", 3, new SavedScreenshots(ScreenshotsJob.getFolder(mContext)).read().size());
+
+        // made since then
+        mLibrary.addThumbnail(2, true);
+        assertEquals(3, takeTurn().size());
+    }
+
+    @Test
+    @Config(shadows = {ShadowSoundBands.class, ShadowPictureModel.class})
+    public void aThumbnailThatWasDeletedIsForAnotherTime() throws Exception {
+        addReadable(1);
+        mLibrary.addThumbnail(1, true);
+        File thumbnail = Thumbnails.byId(mContext).get(1L);
+        byte[] picture = Files.readAllBytes(thumbnail.toPath());
+        assertTrue(thumbnail.delete());
+        assertTrue(takeTurn().isEmpty());
+        Files.write(thumbnail.toPath(), picture);
+        assertEquals(1, takeTurn().size());
+    }
+
+    @Test
+    public void withoutTheModelTheVideosAreReadAllTheSame() throws Exception {
+        addReadable(2);
+        mLibrary.addThumbnail(1, true);
+        assertTrue("it can't be opened here", takeTurn().isEmpty());
+        assertEquals(2, new SavedScreenshots(ScreenshotsJob.getFolder(mContext)).read().size());
+        assertEquals(2, Sounds.saved(ScreenshotsJob.getFolder(mContext)).read().size());
+    }
+
+    @Test
+    @Config(shadows = {ShadowSoundBands.class, ShadowBrokenModel.class})
+    public void aModelThatFailsIsNoReasonToStop() throws Exception {
+        addReadable(2);
+        mLibrary.addThumbnail(1, true);
+        assertTrue(takeTurn().isEmpty());
+        assertEquals(2, new SavedScreenshots(ScreenshotsJob.getFolder(mContext)).read().size());
     }
 
     @Test

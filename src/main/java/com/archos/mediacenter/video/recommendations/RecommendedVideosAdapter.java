@@ -51,7 +51,7 @@ class RecommendedVideosAdapter extends RecyclerView.Adapter<RecommendedVideosAda
     private final int mImageHeight;
     private List<Video> mVideos = Collections.emptyList();
 
-    /** @param itemWidth in pixels, or MATCH_PARENT for the width of a column */
+    /** @param itemWidth in pixels, like the height */
     RecommendedVideosAdapter(Activity activity, int itemWidth, int imageHeight) {
         mActivity = activity;
         mItemWidth = itemWidth;

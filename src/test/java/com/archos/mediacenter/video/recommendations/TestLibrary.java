@@ -12,9 +12,11 @@
 
 package com.archos.mediacenter.video.recommendations;
 
+import android.app.Activity;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
+import android.graphics.Bitmap;
 import android.os.Looper;
 
 import androidx.preference.PreferenceManager;
@@ -28,7 +30,11 @@ import com.archos.mediaprovider.video.VideoStore;
 import org.junit.rules.ExternalResource;
 import org.robolectric.Robolectric;
 import org.robolectric.Shadows;
+import org.robolectric.android.controller.ActivityController;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -45,6 +51,7 @@ final class TestLibrary extends ExternalResource {
     SQLiteDatabase db;
     final VideoTagsDb tags = VideoTagsDb.INSTANCE;
     private VideoOpenHelper mHelper;
+    private ActivityController<?> mController;
 
     @Override
     protected void before() {
@@ -58,10 +65,22 @@ final class TestLibrary extends ExternalResource {
         Robolectric.buildContentProvider(RecommendationsTest.LibraryProvider.class).create(VideoStore.AUTHORITY);
         PreferenceManager.getDefaultSharedPreferences(context).edit().clear().commit();
         CategorySuggestions.forget();
+        Recommendations.forget();
+    }
+
+    /** @return the page once it is open; it is closed after the test */
+    <T extends Activity> T open(ActivityController<T> controller) {
+        mController = controller;
+        return controller.setup().get();
     }
 
     @Override
     protected void after() {
+        if (mController != null) {
+            // a message of the next test would wait for the one on this page to go
+            mController.pause().stop().destroy();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+        }
         tags.close();
         mHelper.close();
     }
@@ -84,6 +103,21 @@ final class TestLibrary extends ExternalResource {
         values.put("volume_hidden", 0);
         db.insertOrThrow(VideoOpenHelper.FILES_TABLE_NAME, null, values);
         for (String category : categories) tags.addToCategory(context, path(word, id), category);
+    }
+
+    /** @param even black and white stripes, down or across */
+    void addThumbnail(long id, boolean even) throws IOException {
+        File file = new File(context.getCacheDir(), id + ".jpg");
+        int[] pixels = new int[128 * 72];
+        for (int i = 0; i < pixels.length; i++)
+            pixels[i] = (even ? i % 128 : i / 128) / 16 % 2 == 0 ? 0xff000000 : 0xffffffff;
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            Bitmap.createBitmap(pixels, 128, 72, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, out);
+        }
+        ContentValues values = new ContentValues();
+        values.put(VideoStore.Video.Thumbnails.VIDEO_ID, id);
+        values.put(VideoStore.Video.Thumbnails.DATA, file.getPath());
+        db.insertOrThrow(VideoOpenHelper.VIDEOTHUMBNAIL_TABLE_NAME, null, values);
     }
 
     long id(String category) {

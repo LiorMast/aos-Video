@@ -96,7 +96,8 @@ final class SavedLinks {
     // another one once something that makes the video like others changed
     private static int fingerprint(VideoLikeness.Features video) {
         return Arrays.hashCode(new Object[]{video.path, video.width, video.height, video.size, video.modified,
-                Arrays.hashCode(video.picture), Arrays.hashCode(video.screenshots), Arrays.hashCode(video.sound)});
+                Arrays.hashCode(video.picture), Arrays.hashCode(video.screenshots), Arrays.hashCode(video.sound),
+                Arrays.hashCode(video.seen)});
     }
 
     private static byte[] encode(Neighbours neighbours, int fingerprint, List<Long> ids) {

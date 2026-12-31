@@ -59,6 +59,10 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 
 	private static final String SHUFFLE_STATE = "shuffleState";
 
+	// the order a page has by itself (getOwnOrderLabel), in place of a sort order of the database
+	private static final String OWN_ORDER = "own_order";
+	private static final int MENU_ITEM_OWN_ORDER = 0xA0;
+
 	protected String mSortOrder = DEFAULT_SORT;
 	private FolderShuffle mShuffle = new FolderShuffle();
 	private AlertDialog mShuffleHistoryDialog;
@@ -66,6 +70,19 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 	/** @return true for the pages offering to show their videos in a random order */
 	protected boolean supportsShuffle() {
 		return false;
+	}
+
+	/**
+	 * @return the name of the order the videos of the page come in by themselves, e.g. the best first, or 0
+	 * for a page without one. It is the first of the sort menu, and the one the page opens with: the sort
+	 * chosen on the other pages is neither used nor changed.
+	 */
+	protected int getOwnOrderLabel() {
+		return 0;
+	}
+
+	protected final boolean isInOwnOrder() {
+		return OWN_ORDER.equals(mSortOrder);
 	}
 
 	@Override
@@ -79,6 +96,9 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
         else if (getArguments()!=null && getArguments().getString(SORT_PARAM_KEY, null)!=null){
             mSortOrder = getArguments().getString(SORT_PARAM_KEY, null);
         }
+		else if (getOwnOrderLabel() != 0) {
+			mSortOrder = OWN_ORDER;
+		}
 		else {
 			mSortOrder = mPreferences.getString(SORT_PARAM_KEY, DEFAULT_SORT);
 		}
@@ -95,7 +115,7 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 	@Override
 	public void onDestroy() {
 		// Save the sort mode
-		mPreferences.edit()
+		if (getOwnOrderLabel() == 0) mPreferences.edit()
 		.putString(SORT_PARAM_KEY, mSortOrder)
 		.apply();
 
@@ -184,6 +204,8 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 					sortMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
 					mSortModeSubmenu.attachMenuItem(sortMenuItem);
 					mSortModeSubmenu.clear();
+					if (getOwnOrderLabel() != 0)
+						mSortModeSubmenu.addSubmenuItem(0, getOwnOrderLabel(), MENU_ITEM_SORT+MENU_ITEM_OWN_ORDER);
 					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_name_asc,       MENU_ITEM_SORT+MENU_ITEM_NAME    +MENU_ITEM_ASC);
 					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_name_desc,      MENU_ITEM_SORT+MENU_ITEM_NAME    +MENU_ITEM_DESC);
 					mSortModeSubmenu.addSubmenuItem(0, R.string.sort_by_year_asc,       MENU_ITEM_SORT+MENU_ITEM_YEAR    +MENU_ITEM_ASC);
@@ -254,6 +276,7 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 	}
 
 	private static String itemid2sortorder(int itemid) {
+		if ((itemid & MENU_ITEM_SORT_TYPE_MASK) == MENU_ITEM_OWN_ORDER) return OWN_ORDER;
 
 		String sortOrder = DEFAULT_SORT;
         boolean parseOrderAfterType = true;
@@ -309,6 +332,7 @@ public class BrowserByVideoSelection extends CursorBrowserByVideo {
 	 */
 	private static int sortorder2itemid(String sortOrder) {
 		int itemId = MENU_ITEM_SORT;
+		if (OWN_ORDER.equals(sortOrder)) return itemId | MENU_ITEM_OWN_ORDER;
 
 		// first: the sort by watch count ends with a sort by name
 		if (sortOrder.contains(VideoColumns.ARCHOS_WATCH_COUNT)) {

@@ -24,23 +24,24 @@ import java.util.Set;
 /**
  * How alike the videos of the library are, whatever their categories, from 0 to 1: by the words of their
  * file names, the pattern of the file (shape of its name, extension, resolution, size), when they were
- * saved, what their screenshots and thumbnails look like and what they sound like. The weights were
- * measured, see doc/CATEGORY_SUGGESTIONS.md.
+ * saved, what their screenshots and thumbnails look like, what the thumbnails show and what they sound like.
+ * The weights were measured, see doc/CATEGORY_SUGGESTIONS.md.
  * Never changes once made: several threads can use it.
  */
 final class VideoLikeness {
 
     /** One more each time anything here is changed that makes videos more or less alike. */
-    static final int VERSION = 2;
+    static final int VERSION = 3;
 
-    static final float WORDS = 0.36f;
-    static final float PATTERN = 0.081f;
-    static final float TIME = 0.099f;
+    static final float WORDS = 0.288f;
+    static final float PATTERN = 0.0648f;
+    static final float TIME = 0.0792f;
     // the pictures: the first ones and the last ones, where the intros and outros are, and the ones between
-    static final float BEGINNING = 0.1125f;
-    static final float MIDDLE = 0.135f;
-    static final float END = 0.1125f;
-    static final float SOUND = 0.1f;
+    static final float BEGINNING = 0.09f;
+    static final float MIDDLE = 0.108f;
+    static final float END = 0.09f;
+    static final float SOUND = 0.08f;
+    static final float SEEN = 0.2f;
 
     // two videos that are less alike are not neighbours
     private static final float MIN_LIKENESS = 0.02f;
@@ -49,6 +50,9 @@ final class VideoLikeness {
     // saved that long after the other, a video is half as alike
     private static final float HALF_TIME_SECONDS = 3600;
     private static final int SHAPE_LENGTH = 14;
+    // from that angle on, two sounds or what two pictures show have nothing in common (ValueTable)
+    private static final double UNLIKE_SOUND = 0.4 * Math.PI;
+    private static final double UNLIKE_SEEN = 0.5 * Math.PI;
 
     // the pictures of a video: the screenshots in the order of ScreenshotTimes, then the thumbnail. They are in
     // parts of EACH, whose pictures are alike: the beginning, the middle, the end, and the thumbnail alone
@@ -84,6 +88,7 @@ final class VideoLikeness {
         final byte[] picture;
         final byte[] screenshots;
         final byte[] sound;
+        final byte[] seen;
 
         /**
          * @param path as the media library writes it (the _data column)
@@ -91,8 +96,10 @@ final class VideoLikeness {
          * @param picture the edges of its thumbnail (PictureEdges), or null without one
          * @param screenshots the edges of its screenshots (Screenshots), or null without any
          * @param sound what it sounds like (Sounds), or null if that is unknown
+         * @param seen what its thumbnail shows (PictureModel), or null if that is unknown
          */
-        Features(String path, int width, int height, long size, long modified, byte[] picture, byte[] screenshots, byte[] sound) {
+        Features(String path, int width, int height, long size, long modified, byte[] picture, byte[] screenshots,
+                 byte[] sound, byte[] seen) {
             this.path = path;
             this.width = width;
             this.height = height;
@@ -101,6 +108,7 @@ final class VideoLikeness {
             this.picture = picture;
             this.screenshots = screenshots;
             this.sound = sound;
+            this.seen = seen;
         }
 
         /** @return whether there is something to see on that picture */
@@ -126,7 +134,8 @@ final class VideoLikeness {
     private final long[] mPictures;
     // a bit for each picture of each video that is there and tells something
     private final int[] mShown;
-    private final SoundTable mSounds;
+    private final ValueTable mSounds;
+    private final ValueTable mSeen;
 
     VideoLikeness(List<Features> videos) {
         List<Set<String>> words = new ArrayList<>(Collections.nCopies(videos.size(), null));
@@ -145,8 +154,13 @@ final class VideoLikeness {
         compare(videos);
         dropCommonLooks();
         List<byte[]> sounds = new ArrayList<>();
-        for (Features video : videos) sounds.add(video.sound);
-        mSounds = new SoundTable(sounds);
+        List<byte[]> seen = new ArrayList<>();
+        for (Features video : videos) {
+            sounds.add(video.sound);
+            seen.add(video.seen);
+        }
+        mSounds = new ValueTable(sounds, Sounds.LENGTH, UNLIKE_SOUND);
+        mSeen = new ValueTable(seen, PictureModel.LENGTH, UNLIKE_SEEN);
     }
 
     int size() {
@@ -248,7 +262,7 @@ final class VideoLikeness {
     float between(int video, int other) {
         return WORDS * mWords.get(video).similarity(mWords.get(other))
                 + PATTERN * mPatterns.get(video).similarity(mPatterns.get(other))
-                + SOUND * mSounds.similarity(video, other) + byTimeAndPictures(video, other);
+                + SOUND * mSounds.similarity(video, other) + SEEN * mSeen.similarity(video, other) + byTimeAndPictures(video, other);
     }
 
     /** @return how alike every video is to that one, itself 0 */
@@ -257,6 +271,7 @@ final class VideoLikeness {
         mWords.addSimilarities(mWords.get(video), WORDS, likeness);
         mPatterns.addSimilarities(mPatterns.get(video), PATTERN, likeness);
         mSounds.addSimilarities(video, SOUND, likeness);
+        mSeen.addSimilarities(video, SEEN, likeness);
         for (int other = 0; other < likeness.length; other++) likeness[other] += byTimeAndPictures(video, other);
         likeness[video] = 0;
         return likeness;

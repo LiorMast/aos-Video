@@ -105,4 +105,20 @@
             android:action="android.intent.action.VIEW"
             android:data="https://github.com/thegrizzlylabs/sardine-android" />
     </PreferenceScreen>
+    <PreferenceScreen
+        android:summary="Apache License, Version 2.0"
+        android:title="LiteRT"
+        app:iconSpaceReserved="false">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://github.com/google-ai-edge/LiteRT" />
+    </PreferenceScreen>
+    <PreferenceScreen
+        android:summary="MIT License"
+        android:title="TinyCLIP"
+        app:iconSpaceReserved="false">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://github.com/microsoft/Cream/blob/main/TinyCLIP/LICENSE" />
+    </PreferenceScreen>
 </PreferenceScreen>

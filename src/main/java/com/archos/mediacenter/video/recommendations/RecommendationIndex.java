@@ -23,6 +23,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.LongPredicate;
 
 /**
  * Finds the library videos most like one of them, by their categories, the words of their file names and
@@ -117,6 +118,12 @@ public final class RecommendationIndex {
      * matches. Equal matches come in an order that is always the same for that video, and another for others.
      */
     public List<Long> rank(Item video, WatchingHabits habits, Map<Long, Integer> groups, Weights weights, int limit) {
+        return rank(video, habits, groups, weights, limit, id -> true);
+    }
+
+    /** @param shown whether the video with that id may be among them: the others take no place */
+    List<Long> rank(Item video, WatchingHabits habits, Map<Long, Integer> groups, Weights weights, int limit,
+                    LongPredicate shown) {
         if (weights.areZero()) return Collections.emptyList();
         float[] byCategories = mCategories.similarities(mCategories.vector(video.categories));
         float[] byNames = mWords.similarities(mWords.vector(words(video.path)));
@@ -126,7 +133,7 @@ public final class RecommendationIndex {
         for (int i = 0; i < mIds.length; i++) {
             double alike = weights.categories * byCategories[i] + weights.names * byNames[i];
             // the habits choose among videos that are alike, they don't bring any other
-            if (mIds[i] == video.id || (habitsAlone ? byCategories[i] + byNames[i] : alike) <= 0) continue;
+            if (mIds[i] == video.id || !shown.test(mIds[i]) || (habitsAlone ? byCategories[i] + byNames[i] : alike) <= 0) continue;
             Integer group = groups.get(mIds[i]);
             double taste = group == null ? 0 : tastes.getOrDefault(group, 0.0);
             candidates.add(new Candidate(mIds[i], habits.isWatched(mIds[i]),

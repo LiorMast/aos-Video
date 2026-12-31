@@ -36,11 +36,12 @@ public class VideoLikenessTest {
     }
 
     private void add(String name, int width, long size, long modified, byte[] picture, byte[] screenshots) {
-        add(name, width, size, modified, picture, screenshots, null);
+        add(name, width, size, modified, picture, screenshots, null, null);
     }
 
-    private void add(String name, int width, long size, long modified, byte[] picture, byte[] screenshots, byte[] sound) {
-        mVideos.add(new VideoLikeness.Features("/videos/" + name, width, width, size, modified, picture, screenshots, sound));
+    private void add(String name, int width, long size, long modified, byte[] picture, byte[] screenshots, byte[] sound,
+                     byte[] seen) {
+        mVideos.add(new VideoLikeness.Features("/videos/" + name, width, width, size, modified, picture, screenshots, sound, seen));
     }
 
     private void addSeen(byte[] picture, byte[] screenshots) {
@@ -48,14 +49,25 @@ public class VideoLikenessTest {
     }
 
     private void addSeen(byte[] picture, byte[] screenshots, byte[] sound) {
+        addSeen(picture, screenshots, sound, null);
+    }
+
+    private void addSeen(byte[] picture, byte[] screenshots, byte[] sound, byte[] seen) {
         int i = mVideos.size() + 1;
-        add("1".repeat(i) + "." + "x".repeat(i), i, 1L << (2 * i), i * 100000 * HOUR, picture, screenshots, sound);
+        add("1".repeat(i) + "." + "x".repeat(i), i, 1L << (2 * i), i * 100000 * HOUR, picture, screenshots, sound, seen);
     }
 
     private static byte[] sound(int seed) {
         byte[] values = new byte[Sounds.LENGTH];
         new Random(seed).nextBytes(values);
         return values;
+    }
+
+    // each one shows something else
+    private static byte[] showing(int seed) {
+        byte[] seen = new byte[PictureModel.LENGTH];
+        new Random(seed).nextBytes(seen);
+        return seen;
     }
 
     // each one looks like no other
@@ -216,9 +228,25 @@ public class VideoLikenessTest {
     }
 
     @Test
+    public void videosWhoseThumbnailsShowTheSameAreAlike() {
+        for (int seed : new int[]{1, 1, 2}) addShowing(seed);
+        addSeen(null, null, null);
+        for (int seed = 100; seed < 200; seed++) addShowing(seed);
+        VideoLikeness likeness = new VideoLikeness(mVideos);
+        assertEquals(VideoLikeness.SEEN, likeness.between(0, 1), 0.01);
+        assertTrue("something else: " + likeness.between(0, 2), likeness.between(0, 2) < 0.2 * VideoLikeness.SEEN);
+        assertEquals("nobody looked at it yet", 0, likeness.between(0, 3), 0.001);
+        assertEquals(likeness.between(0, 1), likeness.toEvery(0)[1], 1e-5);
+    }
+
+    private void addShowing(int seed) {
+        addSeen(null, null, null, showing(seed));
+    }
+
+    @Test
     public void theWeightsAreAllOfIt() {
         assertEquals(1, VideoLikeness.WORDS + VideoLikeness.PATTERN + VideoLikeness.TIME + VideoLikeness.BEGINNING
-                + VideoLikeness.MIDDLE + VideoLikeness.END + VideoLikeness.SOUND, 1e-6);
+                + VideoLikeness.MIDDLE + VideoLikeness.END + VideoLikeness.SOUND + VideoLikeness.SEEN, 1e-6);
     }
 
     @Test
@@ -261,6 +289,7 @@ public class VideoLikenessTest {
         for (int i = 0; i < 24; i++)
             add(words[i % 6] + " " + i + (i % 4 == 0 ? ".mkv" : ".mp4"), 360 * (1 + i % 3), 1000L << (i % 5),
                 (1000 + i * i) * HOUR / 2, i % 7 == 0 ? null : picture(i % 5 * 8, i % 5 * 8 + 20),
-                i % 3 == 0 ? null : screenshots(i % 4, 2, 3, i, 5, 0, i % 5, 8, 9), i % 5 == 0 ? null : sound(i % 4));
+                i % 3 == 0 ? null : screenshots(i % 4, 2, 3, i, 5, 0, i % 5, 8, 9), i % 5 == 0 ? null : sound(i % 4),
+                    i % 6 == 0 ? null : showing(i % 3));
     }
 }

@@ -50,8 +50,9 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
- * Takes the screenshots of the library videos that have none yet (SavedScreenshots), then listens to the ones
- * it has not listened to yet (Sounds), while the device is charging and the network costs nothing, whether
+ * Looks at the thumbnails of the library videos that it has not looked at yet (PictureModel), takes the
+ * screenshots of the videos that have none yet (SavedScreenshots), then listens to the ones it has not
+ * listened to yet (Sounds), while the device is charging and the network costs nothing, whether
  * the app is open or not. It waits while something is playing. Runs in a process of its own
  * (AndroidManifest.xml), which a damaged video may end; no other process writes these files.
  */
@@ -154,6 +155,7 @@ public final class ScreenshotsJob extends JobService implements SavedScreenshots
                 return more;
             };
             Map<String, Long> all = readVideos(this);
+            lookAtThumbnails(all, goOn);
             SavedScreenshots screenshots = new SavedScreenshots(getFolder(this));
             screenshots.take(all, this, goOn, AT_ONCE);
             all.keySet().removeIf(screenshots::isMissing); // they would be looked for once more
@@ -165,6 +167,18 @@ public final class ScreenshotsJob extends JobService implements SavedScreenshots
         } catch (IOException | RuntimeException e) {
             log.warn("run: later", e);
             return false;
+        }
+    }
+
+    /** Where the model doesn't work, the videos are compared without what it sees. */
+    private void lookAtThumbnails(Map<String, Long> videos, BooleanSupplier goOn) {
+        Map<String, File> thumbnails = Thumbnails.byPath(this);
+        Map<String, Long> having = new LinkedHashMap<>(videos);
+        having.keySet().retainAll(thumbnails.keySet());
+        try (PictureModel model = new PictureModel(this)) {
+            PictureModel.saved(getFolder(this)).take(having, new Thumbnails(thumbnails, model), goOn, AT_ONCE);
+        } catch (IOException e) {
+            log.warn("lookAtThumbnails: on with the videos", e);
         }
     }
 

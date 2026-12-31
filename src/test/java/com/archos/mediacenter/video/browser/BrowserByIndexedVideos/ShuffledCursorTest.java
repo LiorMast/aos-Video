@@ -26,6 +26,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
@@ -98,15 +99,30 @@ public class ShuffledCursorTest {
 
     @Test
     public void sortOrderKeepsTheRowsAndGivesTheKeys() {
-        Cursor cursor = ShuffledCursor.arrange(videos(5), new FolderShuffle());
+        Cursor cursor = ShuffledCursor.arrange(videos(5), null, new FolderShuffle());
         assertEquals(java.util.Arrays.asList(100L, 101L, 102L, 103L, 104L), ids(cursor));
         assertEquals(java.util.Arrays.asList("100", "101", "102", "103", "104"), ((ShuffledCursor) cursor).getKeys());
     }
 
     @Test
+    public void anOrderOfThePageComesBeforeTheShuffle() {
+        List<Long> best = Arrays.asList(103L, 100L, 999L, 104L);
+        ShuffledCursor cursor = (ShuffledCursor) ShuffledCursor.arrange(videos(5), best, new FolderShuffle());
+        assertEquals("the ones without a place last", Arrays.asList(103L, 100L, 104L, 101L, 102L), ids(cursor));
+        assertEquals(Arrays.asList("103", "100", "104", "101", "102"), cursor.getKeys());
+
+        FolderShuffle shuffle = shuffled(5, 5);
+        ShuffledCursor shuffled = (ShuffledCursor) ShuffledCursor.arrange(videos(5), best, shuffle);
+        List<Long> expected = new ArrayList<>();
+        for (int row : shuffle.order(cursor.getKeys())) expected.add(Long.valueOf(cursor.getKeys().get(row)));
+        assertEquals(expected, ids(shuffled));
+        assertEquals("what sorting goes back to", cursor.getKeys(), shuffled.getKeys());
+    }
+
+    @Test
     public void aShuffledCursorNeverMovesThroughItsSource() {
         CountingCursor source = new CountingCursor(videos(50));
-        ShuffledCursor cursor = (ShuffledCursor) ShuffledCursor.arrange(source, shuffled(50, 5));
+        ShuffledCursor cursor = (ShuffledCursor) ShuffledCursor.arrange(source, null, shuffled(50, 5));
         int movesToLoad = source.moves;
         // the copy reads the database cursor in its order, not in the shuffled one
         assertEquals(0, source.jumps);
@@ -121,7 +137,7 @@ public class ShuffledCursorTest {
     @Test
     public void closingClosesTheSourceWhichTheLoaderWatches() {
         CountingCursor source = new CountingCursor(videos(4));
-        Cursor cursor = ShuffledCursor.arrange(source, shuffled(4, 9));
+        Cursor cursor = ShuffledCursor.arrange(source, null, shuffled(4, 9));
         cursor.registerContentObserver(new ContentObserver(null) {});
         assertTrue(source.observed);
         cursor.close();
@@ -134,7 +150,7 @@ public class ShuffledCursorTest {
         MatrixCursor source = new MatrixCursor(new String[]{BaseColumns._ID, "name", "rating", "cover", "blob"});
         source.addRow(new Object[]{1L, "a", 7.5d, null, new byte[]{1, 2}});
         source.addRow(new Object[]{2L, "b", 3.25d, "/c.jpg", null});
-        Cursor cursor = ShuffledCursor.arrange(source, shuffled(2, 1));
+        Cursor cursor = ShuffledCursor.arrange(source, null, shuffled(2, 1));
         for (boolean more = cursor.moveToFirst(); more; more = cursor.moveToNext()) {
             if (cursor.getLong(0) == 1L) {
                 assertEquals("a", cursor.getString(1));
@@ -155,8 +171,8 @@ public class ShuffledCursorTest {
         shuffle.order(java.util.Arrays.asList("100", "101", "102", "103", "104", "105"));
         shuffle.shuffle(new Random(7), 0);
         List<Long> sorted = ids(videos(6));
-        List<Long> first = ids(ShuffledCursor.arrange(videos(6), shuffle));
-        List<Long> second = ids(ShuffledCursor.arrange(videos(6), shuffle));
+        List<Long> first = ids(ShuffledCursor.arrange(videos(6), null, shuffle));
+        List<Long> second = ids(ShuffledCursor.arrange(videos(6), null, shuffle));
         assertEquals(first, second);
         assertNotEquals(sorted, first);
         List<Long> copy = new ArrayList<>(first);
@@ -169,7 +185,7 @@ public class ShuffledCursorTest {
         FolderShuffle shuffle = new FolderShuffle();
         shuffle.order(java.util.Arrays.asList("100", "101", "102"));
         shuffle.shuffle(new Random(3), 0);
-        Cursor cursor = ShuffledCursor.arrange(videos(3), shuffle);
+        Cursor cursor = ShuffledCursor.arrange(videos(3), null, shuffle);
         List<Long> order = ids(cursor);
         assertTrue(cursor.isAfterLast());
         assertEquals(3, cursor.getPosition());

@@ -1094,6 +1094,18 @@ public class VideoTagsDbTest {
     }
 
     @Test
+    public void theDecidedVideosOfACategoryAreTheOnesInItAndTheRefusedOnes() {
+        mDb.addToCategory(mContext, A, "Git");
+        mDb.addToCategory(mContext, B, "Code");
+        mDb.refuse(mContext, Collections.singletonMap(B, Collections.singletonList(id("Git"))));
+        assertEquals(new HashSet<>(Arrays.asList(A, B)), mDb.findDecidedPaths(mContext, id("Git")));
+        assertEquals(Collections.singleton(B), mDb.findDecidedPaths(mContext, id("Code")));
+        mDb.removeFromCategory(mContext, B, id("Code"));
+        mDb.addToCategory(mContext, C, "Code");
+        assertEquals(Collections.singleton(C), mDb.findDecidedPaths(mContext, id("Code")));
+    }
+
+    @Test
     public void refusedCategoriesAreRememberedAndCanBeUndone() {
         mDb.addToCategory(mContext, B, "Git");
         mDb.addToCategory(mContext, B, "Code");

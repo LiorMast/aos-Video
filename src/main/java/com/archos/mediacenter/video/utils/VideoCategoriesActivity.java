@@ -39,6 +39,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.archos.mediacenter.video.R;
+import com.archos.mediacenter.video.recommendations.SuggestedVideosActivity;
 import com.google.android.material.chip.ChipGroup;
 
 import java.util.ArrayList;
@@ -251,7 +252,7 @@ public class VideoCategoriesActivity extends AppCompatActivity {
     }
 
     /**
-     * Renaming the category, its player, its links, the strings attached to it, a field to attach
+     * The videos suggested for the category, renaming it, its player, its links, the strings attached to it, a field to attach
      * another, and deleting the category.
      */
     private void showCategory(VideoTagsDb.Category category) {
@@ -271,6 +272,7 @@ public class VideoCategoriesActivity extends AppCompatActivity {
         showPlayer(category, d.playerButton);
         d.playerButton.setOnClickListener(v -> choosePlayer(category, d.playerButton));
         content.findViewById(R.id.dialog_category_rename).setOnClickListener(v -> showRename(d));
+        content.findViewById(R.id.dialog_category_suggested).setOnClickListener(v -> SuggestedVideosActivity.start(this, d.categoryId));
         regex.setOnCheckedChangeListener((b, checked) ->
                 field.setHint(checked ? R.string.video_tags_new_regex : R.string.video_tags_new_string));
         d.dialog = builder

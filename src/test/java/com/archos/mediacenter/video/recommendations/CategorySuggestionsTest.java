@@ -15,7 +15,7 @@ package com.archos.mediacenter.video.recommendations;
 import android.app.Application;
 import android.content.ContentValues;
 import android.content.Context;
-import android.graphics.Bitmap;
+import android.database.Cursor;
 import android.view.ContextThemeWrapper;
 import android.view.View;
 
@@ -39,8 +39,6 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -53,6 +51,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static com.archos.mediacenter.video.recommendations.TestLibrary.await;
 import static com.archos.mediacenter.video.recommendations.TestLibrary.ids;
@@ -144,6 +143,49 @@ public class CategorySuggestionsTest {
         assertEquals(0.3f, CategorySuggestions.getLimit(3), 0);
         assertEquals(0.2f, CategorySuggestions.getLimit(4), 0);
         assertEquals(0.2f, CategorySuggestions.getLimit(10), 0);
+    }
+
+    @Test
+    public void aNewCategoryGetsItsVideosFromTheOneItHasTheMostAlikeFirst() {
+        for (int i = 301; i <= 310; i++) mLibrary.addVideo(i, "sail");
+        mLibrary.tags.addToCategory(mContext, path("sail", 301), "Boats");
+        List<Long> found = CategorySuggestions.forCategory(mContext, mLibrary.id("Boats"), "1", 100);
+        assertEquals(set(302L, 303L, 304L, 305L, 306L, 307L, 308L, 309L, 310L), new HashSet<>(found));
+        assertEquals("only so many", found.subList(0, 4), CategorySuggestions.forCategory(mContext, mLibrary.id("Boats"), "1", 4));
+        assertEquals("among the ones that are kept", found.stream().filter(id -> id > 305).limit(2).collect(Collectors.toList()),
+                CategorySuggestions.forCategory(mContext, mLibrary.id("Boats"), "_id > 305", 2));
+        assertEquals("a category that is gone", Collections.emptyList(), CategorySuggestions.forCategory(mContext, 999, "1", 100));
+    }
+
+    @Test
+    public void whatWasAddedAutomaticallyIsNoExampleForTheCategory() {
+        for (int i = 301; i <= 305; i++) mLibrary.addVideo(i, "sail");
+        for (int i = 401; i <= 405; i++) mLibrary.addVideo(i, "zeppelin");
+        mLibrary.tags.addToCategory(mContext, path("sail", 301), "Boats");
+        long boats = mLibrary.id("Boats");
+        List<Long> before = CategorySuggestions.forCategory(mContext, boats, "1", 100);
+        assertEquals(302L, (long) before.get(0));
+        mLibrary.tags.addAutomatic(mContext, Collections.singletonMap(path("zeppelin", 401), boats));
+        before.remove(401L);
+        assertEquals(before, CategorySuggestions.forCategory(mContext, boats, "1", 100));
+    }
+
+    @Test
+    public void refusingManyVideosLeavesTheOthersToSuggestForTheCategory() {
+        for (int i = 301; i <= 330; i++) mLibrary.addVideo(i, "sail");
+        for (int i = 301; i <= 303; i++) mLibrary.tags.addToCategory(mContext, path("sail", i), "Boats");
+        long boats = mLibrary.id("Boats");
+        // others that are nothing like them: only what refusing tells of the category everywhere counts here
+        Map<String, List<Long>> refused = new HashMap<>();
+        for (int i = 401; i <= 440; i++) {
+            mLibrary.addVideo(i, "zeppelin");
+            refused.put(path("zeppelin", i), Collections.singletonList(boats));
+        }
+        List<Long> before = CategorySuggestions.forCategory(mContext, boats, "1", 100);
+        assertEquals(27, before.size());
+        mLibrary.tags.refuse(mContext, refused);
+        assertEquals(before, CategorySuggestions.forCategory(mContext, boats, "1", 100));
+        assertEquals("not sure enough anywhere else", set(), names(CategorySuggestions.forVideo(mContext, path("sail", 310))));
     }
 
     @Test
@@ -313,10 +355,10 @@ public class CategorySuggestionsTest {
         // told apart by what they look like only
         for (long id = 1; id <= 40; id++) {
             addVideo(id, "x" + "y".repeat((int) id), id % 2 == 0 ? new String[]{"Even"} : new String[]{"Odd"});
-            addThumbnail(id, id % 2 == 0);
+            mLibrary.addThumbnail(id, id % 2 == 0);
         }
         addVideo(50, "z");
-        addThumbnail(50, true);
+        mLibrary.addThumbnail(50, true);
         assertEquals(set("Even"), suggested("z", 50));
     }
 
@@ -337,6 +379,15 @@ public class CategorySuggestionsTest {
         assertEquals(set("Odd"), suggestedOnceRead(Sounds.saved(ScreenshotsJob.getFolder(mContext)), even -> {
             byte[] values = new byte[Sounds.LENGTH];
             for (int i = 0; i < values.length; i++) values[i] = (byte) (i % 2 == 0 == even ? 200 : 50);
+            return values;
+        }));
+    }
+
+    @Test
+    public void whatTheThumbnailsShowIsCompared() throws IOException {
+        assertEquals(set("Odd"), suggestedOnceRead(PictureModel.saved(ScreenshotsJob.getFolder(mContext)), even -> {
+            byte[] values = new byte[PictureModel.LENGTH];
+            for (int i = 0; i < values.length; i++) values[i] = (byte) (i % 2 == 0 == even ? 140 : 116);
             return values;
         }));
     }
@@ -393,6 +444,24 @@ public class CategorySuggestionsTest {
     }
 
     @Test
+    public void onlyTheThumbnailsThatAreThereAreWaitedFor() throws IOException {
+        PreferenceManager.getDefaultSharedPreferences(mContext).edit()
+                .putBoolean(VideoProvider.PREFERENCE_CREATE_REMOTE_THUMBS, true).commit();
+        Map<String, Long> videos = ScreenshotsJob.readVideos(mContext);
+        Set<String> having = new HashSet<>();
+        try (Cursor c = mLibrary.db.rawQuery("SELECT _id, _data FROM files WHERE media_type = 3 ORDER BY _id LIMIT 20", null)) {
+            while (c.moveToNext()) {
+                mLibrary.addThumbnail(c.getLong(0), true);
+                having.add(c.getString(1));
+            }
+        }
+        assertEquals("Thumbnails: 0 of 20 recognized", readings().get(0).split("\\.")[0]);
+        videos.keySet().retainAll(having);
+        take(PictureModel.saved(ScreenshotsJob.getFolder(mContext)), videos, 20);
+        assertTrue(readings().get(0).startsWith("Screenshots: 0 of 40"));
+    }
+
+    @Test
     public void videosThatAreNotReadAreNotWaitedFor() {
         // all of them are on the network, and no thumbnail may be made of those
         assertEquals(Collections.emptyList(), readings());
@@ -419,20 +488,6 @@ public class CategorySuggestionsTest {
                 return null;
             }
         }, () -> left.getAndDecrement() > 0, 1);
-    }
-
-    private void addThumbnail(long id, boolean even) throws IOException {
-        File file = new File(mContext.getCacheDir(), id + ".jpg");
-        int[] pixels = new int[128 * 72];
-        for (int i = 0; i < pixels.length; i++)
-            pixels[i] = (even ? i % 128 : i / 128) / 16 % 2 == 0 ? 0xff000000 : 0xffffffff;
-        try (FileOutputStream out = new FileOutputStream(file)) {
-            Bitmap.createBitmap(pixels, 128, 72, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, out);
-        }
-        ContentValues values = new ContentValues();
-        values.put(VideoStore.Video.Thumbnails.VIDEO_ID, id);
-        values.put(VideoStore.Video.Thumbnails.DATA, file.getPath());
-        mLibrary.db.insertOrThrow(VideoOpenHelper.VIDEOTHUMBNAIL_TABLE_NAME, null, values);
     }
 
     @Test

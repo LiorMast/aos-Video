@@ -998,6 +998,20 @@
     <string name="recommended_videos">Similar videos</string>
     <!-- Page of the similar videos: shown when no video of the library is like this one -->
     <string name="recommended_none">No video in the library is like this one yet. Giving it a category helps to find some.</string>
+    <!-- Page of the similar videos: the first order of its sort menu -->
+    <string name="recommended_sort">Most similar first</string>
+    <!-- Category dialog of the Category settings screen: button to the page of the videos that may belong to the category -->
+    <string name="category_suggested_videos">Suggested videos</string>
+    <!-- Title of that page. %1$s is the category -->
+    <string name="category_suggested_for">Suggested for %1$s</string>
+    <!-- Page of the videos suggested for a category: puts the video, or the selected ones, in it -->
+    <string name="category_suggested_approve">Approve</string>
+    <!-- Page of the videos suggested for a category: the video, or the selected ones, are not suggested for it again -->
+    <string name="category_suggested_deny">Deny</string>
+    <!-- Page of the videos suggested for a category: the first order of its sort menu -->
+    <string name="category_suggested_sort">Best match first</string>
+    <!-- Page of the videos suggested for a category: shown when there is none -->
+    <string name="category_suggested_none">No more videos to suggest for this category right now. The more videos it has, the more the app can find.</string>
     <!-- Filter drawer: button to the page of categories suggested for the videos of the library, also its title -->
     <string name="category_suggestions">Suggested categories</string>
     <!-- Suggested categories page: titles of its lists. %1$d is how many videos have a suggestion -->
@@ -1065,6 +1079,8 @@
     <string name="category_suggestions_add">+ %1$s</string>
     <!-- Suggested categories, while they are worked out: how many of the videos are done -->
     <string name="category_suggestions_thumbnails">Reading the thumbnails: %1$d of %2$d</string>
+    <!-- Suggested categories page: of how many thumbnails the device recognized so far what they show -->
+    <string name="category_suggestions_seen">Thumbnails: %1$d of %2$d recognized. This is done while the device charges, and makes the suggestions better.</string>
     <!-- Suggested categories page: how many of the videos had screenshots taken of them so far -->
     <string name="category_suggestions_screenshots">Screenshots: %1$d of %2$d videos. They are taken while the device charges, and make the suggestions better.</string>
     <!-- Suggested categories page: how many of the videos were listened to so far -->

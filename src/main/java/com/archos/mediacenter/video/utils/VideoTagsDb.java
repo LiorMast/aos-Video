@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -895,6 +896,17 @@ public enum VideoTagsDb {
         }
         Set<String> paths = new LinkedHashSet<>();
         try (Cursor c = db(context).rawQuery(sql, null)) {
+            while (c.moveToNext()) paths.add(c.getString(0));
+        }
+        return paths;
+    }
+
+    /** @return the paths of the videos that are in that category, and of the ones the user took off it or refused for it */
+    public synchronized Set<String> findDecidedPaths(Context context, long categoryId) {
+        Set<String> paths = new HashSet<>();
+        String id = String.valueOf(categoryId);
+        try (Cursor c = db(context).rawQuery("SELECT path FROM " + VIDEO_CATEGORIES + " WHERE category_id = ? UNION ALL"
+                + " SELECT path FROM " + EXCLUSIONS + " WHERE category_id = ?", new String[]{id, id})) {
             while (c.moveToNext()) paths.add(c.getString(0));
         }
         return paths;

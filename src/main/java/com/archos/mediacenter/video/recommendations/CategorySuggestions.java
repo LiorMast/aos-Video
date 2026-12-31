@@ -46,6 +46,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * The categories that library videos may belong to, from the ones of the videos most like them: links
@@ -66,6 +68,9 @@ public final class CategorySuggestions {
     private static final int MANY = 4;
     private static final float SURE_TICKED = 0.5f;
     private static final float SURE_AUTOMATIC = 0.7f;
+    // of the videos on the page of one category, which the user goes through from the top: the ones that have
+    // less than that hardly have anything in common with the category
+    static final double LIKELY = 0.05;
 
     // in the default preferences
     private static final String KEY_AUTOMATIC = "category_suggestions_automatic";
@@ -101,8 +106,8 @@ public final class CategorySuggestions {
         /** The categories that each category brings along (VideoTagsDb.getLinks). */
         Map<Long, Set<Long>> links = Collections.emptyMap();
         /**
-         * How many videos have their screenshots, and how many were listened to: each until nearly all are, and
-         * only if any are read.
+         * How many thumbnails were looked at, how many videos have their screenshots, and how many were listened to:
+         * each until nearly all are, and only if any are read.
          */
         final List<Progress> readings = new ArrayList<>();
     }
@@ -140,6 +145,8 @@ public final class CategorySuggestions {
         final Map<Long, Integer> indexes = new HashMap<>();
         /** All the ones of each video, the automatic ones too. */
         int[][] all;
+        /** Without the automatic ones: nobody checked those yet, so they tell nothing of other videos. */
+        int[][] checked;
         /** The ones the user took off each video or refused for it. */
         int[][] refused;
         LabelSpreading spreading;
@@ -265,6 +272,40 @@ public final class CategorySuggestions {
         for (int category : sTags.all[video]) confidences[category] = 0;
         for (int category : sTags.refused[video]) confidences[category] = 0;
         return surest(confidences, getLimit(sTags.all[video].length));
+    }
+
+    /**
+     * What spreads along the links finds few videos for a category that has a few, so these are compared with
+     * its videos too. And unlike the other suggestions, they don't depend on how many videos were refused: that
+     * lowers all of them alike.
+     * @param selection the condition of the videos that may be among them, on the media library's video table
+     * @return the ids of the videos that may belong to the category, the likeliest first, at most limit
+     */
+    static synchronized List<Long> forCategory(Context context, long categoryId, String selection, int limit) {
+        refresh(context);
+        Integer category = sTags.indexes.get(categoryId);
+        if (category == null) return Collections.emptyList();
+        long start = SystemClock.elapsedRealtime();
+        Set<Long> shown = Recommendations.readIds(context, selection);
+        double[] scores = CategoryLikeness.of(sLibrary.likeness(), having(sTags.checked, category), having(sTags.refused, category));
+        for (int video = 0; video < scores.length; video++) scores[video] += sTags.spreading.confidence(video, category);
+        List<Long> found = IntStream.range(0, scores.length)
+                .filter(video -> scores[video] >= LIKELY && !contains(sTags.all[video], category)
+                        && !contains(sTags.refused[video], category) && shown.contains(sLibrary.ids.get(video)))
+                .boxed().sorted((a, b) -> Double.compare(scores[b], scores[a])).limit(limit)
+                .map(sLibrary.ids::get).collect(Collectors.toList());
+        if (log.isDebugEnabled()) log.debug("forCategory: {} videos {} ms", found.size(), SystemClock.elapsedRealtime() - start);
+        return found;
+    }
+
+    /** @return the videos that have the category among these */
+    private static int[] having(int[][] categories, int category) {
+        return IntStream.range(0, categories.length).filter(video -> contains(categories[video], category)).toArray();
+    }
+
+    private static boolean contains(int[] categories, int category) {
+        for (int other : categories) if (other == category) return true;
+        return false;
     }
 
     /** @return how sure a suggestion is at least for a video with that many categories */
@@ -422,7 +463,7 @@ public final class CategorySuggestions {
 
     private static String readState(Context context) {
         return readState(context, VIDEOS) + " " + readState(context, THUMBNAILS) + " "
-                + getScreenshots(context).getSteps() + " " + getSounds(context).getSteps() + " ";
+                + getScreenshots(context).getSteps() + " " + getSounds(context).getSteps() + " " + getSeen(context).getSteps() + " ";
     }
 
     private static SavedScreenshots getScreenshots(Context context) {
@@ -431,6 +472,10 @@ public final class CategorySuggestions {
 
     private static SavedScreenshots getSounds(Context context) {
         return Sounds.saved(ScreenshotsJob.getFolder(context));
+    }
+
+    private static SavedScreenshots getSeen(Context context) {
+        return PictureModel.saved(ScreenshotsJob.getFolder(context));
     }
 
     private static Map<String, byte[]> read(SavedScreenshots saved) {
@@ -444,6 +489,9 @@ public final class CategorySuggestions {
 
     private static void countReadings(Context context, List<Progress> readings) {
         Map<String, Long> videos = ScreenshotsJob.readVideos(context);
+        Map<String, Long> having = new HashMap<>(videos);
+        having.keySet().retainAll(Thumbnails.byPath(context).keySet());
+        count(having, getSeen(context), R.string.category_suggestions_seen, readings);
         count(videos, getScreenshots(context), R.string.category_suggestions_screenshots, readings);
         count(videos, getSounds(context), R.string.category_suggestions_sounds, readings);
     }
@@ -468,7 +516,7 @@ public final class CategorySuggestions {
         long start = SystemClock.elapsedRealtime();
         File folder = new File(context.getCacheDir(), "category_suggestions");
         Library library = new Library(state);
-        Map<Long, File> thumbnails = readThumbnails(context);
+        Map<Long, File> thumbnails = Thumbnails.byId(context);
         try {
             Map<String, byte[]> pictures = SavedPictures.read(new ArrayList<>(thumbnails.values()),
                     new RecordFile(new File(folder, "pictures")), PictureEdges::read,
@@ -480,6 +528,7 @@ public final class CategorySuggestions {
                 int count = c == null ? 0 : c.getCount();
                 Map<String, byte[]> screenshots = SavedScreenshots.settled(read(getScreenshots(context)), count);
                 Map<String, byte[]> sounds = SavedScreenshots.settled(read(getSounds(context)), count);
+                Map<String, byte[]> seen = SavedScreenshots.settled(read(getSeen(context)), thumbnails.size());
                 while (c != null && c.moveToNext()) {
                     String path = c.getString(1);
                     if (path == null) continue;
@@ -490,7 +539,7 @@ public final class CategorySuggestions {
                     String key = SavedScreenshots.key(path, c.getLong(4));
                     library.mVideos.add(new VideoLikeness.Features(path, c.getInt(2), c.getInt(3), c.getLong(4), c.getLong(5),
                             thumbnail == null ? null : pictures.get(thumbnail.getName()),
-                            known(screenshots.get(key)), known(sounds.get(key))));
+                            known(screenshots.get(key)), known(sounds.get(key)), known(seen.get(key))));
                 }
             }
             long videosRead = SystemClock.elapsedRealtime();
@@ -510,39 +559,29 @@ public final class CategorySuggestions {
         return values == null || values.length == 0 ? null : values;
     }
 
-    /** @return the thumbnail of each video that has one, by video id. None is made. */
-    private static Map<Long, File> readThumbnails(Context context) {
-        Map<Long, File> thumbnails = new HashMap<>();
-        try (Cursor c = context.getContentResolver().query(THUMBNAILS, new String[]{VideoStore.Video.Thumbnails.VIDEO_ID,
-                VideoStore.Video.Thumbnails.DATA}, null, null, null)) {
-            while (c != null && c.moveToNext()) if (c.getString(1) != null) thumbnails.put(c.getLong(0), new File(c.getString(1)));
-        }
-        return thumbnails;
-    }
-
     private static Tags readTags(Context context, String state) {
         long start = SystemClock.elapsedRealtime();
         Tags tags = new Tags(state, VideoTagsDb.INSTANCE.getAllCategories(context));
         Map<String, List<Long>> ids = VideoTagsDb.INSTANCE.getCategoryIds(context);
         Map<String, List<Long>> automatic = VideoTagsDb.INSTANCE.getAutomatic(context);
         Map<String, Set<Long>> refused = VideoTagsDb.INSTANCE.getRefused(context);
-        int[][] known = new int[sLibrary.paths.size()][];
-        tags.all = new int[known.length][];
-        tags.refused = new int[known.length][];
-        for (int video = 0; video < known.length; video++) {
+        int count = sLibrary.paths.size();
+        tags.all = new int[count][];
+        tags.checked = new int[count][];
+        tags.refused = new int[count][];
+        for (int video = 0; video < count; video++) {
             String path = sLibrary.paths.get(video);
             List<Long> all = ids.getOrDefault(path, Collections.emptyList());
             tags.all[video] = tags.indexes(all);
             tags.refused[video] = tags.indexes(refused.getOrDefault(path, Collections.emptySet()));
-            known[video] = tags.all[video];
+            tags.checked[video] = tags.all[video];
             if (!automatic.containsKey(path)) continue;
-            // nobody checked those yet: they tell nothing of other videos
             List<Long> checked = new ArrayList<>(all);
             checked.removeAll(automatic.get(path));
-            known[video] = tags.indexes(checked);
+            tags.checked[video] = tags.indexes(checked);
         }
         long read = SystemClock.elapsedRealtime();
-        tags.spreading = new LabelSpreading(sLibrary.links, known, tags.refused, tags.categories.size());
+        tags.spreading = new LabelSpreading(sLibrary.links, tags.checked, tags.refused, tags.categories.size());
         if (log.isDebugEnabled()) log.debug("readTags: read {} ms, spread {} ms", read - start, SystemClock.elapsedRealtime() - read);
         return tags;
     }

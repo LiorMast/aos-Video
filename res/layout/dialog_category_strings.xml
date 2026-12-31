@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Category settings dialog: renaming, the default player, the linked categories, then a field to attach a
+<!-- Category settings dialog: the videos suggested for it, renaming, the default player, the linked categories, then a field to attach a
      string (plain or a regular expression, giving the category or keeping it off) and the strings as pills.
      The whole content scrolls when it is taller than the dialog. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
@@ -14,6 +14,14 @@
         android:paddingStart="?attr/dialogPreferredPadding"
         android:paddingTop="@dimen/video_info_margin_half"
         android:paddingEnd="?attr/dialogPreferredPadding">
+
+        <Button
+            android:id="@+id/dialog_category_suggested"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="start|center_vertical"
+            android:text="@string/category_suggested_videos" />
 
         <Button
             android:id="@+id/dialog_category_rename"

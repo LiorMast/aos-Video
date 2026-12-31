@@ -394,6 +394,8 @@ dependencies {
         exclude group: 'com.android.support', module: 'support-v4'
     }
     implementation 'com.google.android.material:material:1.14.0'
+    // recognizes what the thumbnails show (PictureModel). The versions from 2 on have no x86
+    implementation 'com.google.ai.edge.litert:litert:1.4.2'
     implementation 'androidx.leanback:leanback:1.2.0'
     implementation 'androidx.leanback:leanback-preference:1.2.0'
     implementation 'androidx.tvprovider:tvprovider:1.1.0'
