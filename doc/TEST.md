@@ -25,7 +25,7 @@ With a JDK newer than the ones Robolectric knows (seen with 25), the classes wit
 JAVA_TOOL_OPTIONS="--add-exports=java.base/jdk.internal.access=ALL-UNNAMED" ./gradlew testNoamazonDebugUnitTest
 ```
 
-On a loaded machine a full run can fail one to three tests at random, for reasons that are in the tests: a null `activityThread` (the `nova-deferred-init` thread that `CustomApplication` starts in one test posts its work into the setup of the next one), or a `FileSystemAlreadyExistsException` (Robolectric's font loader, when classes share a JVM). Check that a failure is one of these, then run its class again alone.
+Tests run with a plain `Application`, set for all in `src/test/resources/robolectric.properties`, not with `CustomApplication`: the threads its `onCreate` starts outlive the test, and made the next ones fail at random (a null `activityThread`, a `FileSystemAlreadyExistsException` of Robolectric's font loader). A test that needs something of it takes a subclass without that `onCreate`, as `VideoPagesTest.App`.
 
 ### Test Reports
 - **HTML Report**: `Video/build/reports/tests/testNoamazonDebugUnitTest/index.html`
