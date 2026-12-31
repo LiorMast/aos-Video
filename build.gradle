@@ -254,7 +254,6 @@ android {
         additionalParameters '--no-version-vectors'
     }
     buildTypes {
-        println("buildTypes archivesBaseName : " + archivesNameValue)
         release {
             minifyEnabled = true
             shrinkResources = true
